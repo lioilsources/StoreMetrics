@@ -238,3 +238,28 @@ func TestFirstOpen(t *testing.T) {
 		})
 	}
 }
+
+func TestActives(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   Event
+		want Active
+		ok   bool
+	}{
+		{"all three", Event{Name: "app_open", Props: map[string]any{"day_first": true, "week_first": true, "month_first": true, "platform": "ios"}},
+			Active{Platform: "ios", Day: true, Week: true, Month: true}, true},
+		{"day only", Event{Name: "app_open", Props: map[string]any{"day_first": true, "week_first": false, "platform": "android"}},
+			Active{Platform: "android", Day: true}, true},
+		{"no flag", Event{Name: "app_open", Props: map[string]any{"day_first": false}}, Active{}, false},
+		{"v0.1 client", Event{Name: "app_open", Props: map[string]any{"first_session": true}}, Active{}, false},
+		{"tester", Event{Name: "app_open", Props: map[string]any{"day_first": true, "tester": true}}, Active{}, false},
+		{"other event", Event{Name: "screen_view", Props: map[string]any{"day_first": true}}, Active{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ok := Actives(tc.ev)
+			if ok != tc.ok || a != tc.want {
+				t.Errorf("Actives = %+v, %v; want %+v, %v", a, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}

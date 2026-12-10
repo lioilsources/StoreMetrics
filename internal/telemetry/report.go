@@ -56,7 +56,7 @@ func share(n, base string) string {
 	return fmt.Sprintf(`CASE WHEN %[2]s >= %[3]d THEN round(100.0 * %[1]s / %[2]s) || ' %%' ELSE '' END`, n, base, smallBase)
 }
 
-// Sections are the eight questions of §1, in order.
+// Sections are the eight questions of PLAN-analytika §1, then pulse and LiveOps (LIVEOPS §6.2), in order.
 var Sections = []Section{
 	{
 		Title: "1. Nový uživatel: co udělá po prvním spuštění",
@@ -222,6 +222,70 @@ FROM d FULL JOIN f USING (platforma) ORDER BY 1`},
 FROM first_open WHERE app_id = $1 AND date >= $2::date GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2`},
 		},
 	},
+	{
+		Title: "9. Aktivní instalace (pulse)",
+		Note: "Z příznaků day_first, week_first a month_first u app_open (ol1n_telemetry 0.2.0), bez identifikátoru. " +
+			"Týden a měsíc počítá appka v místním čase, den události je UTC, takže okraje se o časové pásmo liší. " +
+			"Neúplný první a poslední týden nebo měsíc okna je podhodnocený. Starší buildy příznaky neposílají.",
+		Tables: []Table{
+			{"DAU po dnech", `SELECT day::text AS den, sum(day_first) AS "DAU",
+  sum(day_first) FILTER (WHERE platform = 'ios') AS ios, sum(day_first) FILTER (WHERE platform = 'android') AS android,
+  sum(day_first) FILTER (WHERE platform NOT IN ('ios', 'android')) AS "jiné"
+FROM telemetry.actives_daily WHERE app = $1 AND day >= $2::date GROUP BY day ORDER BY day`},
+			{"WAU po týdnech (od pondělí)", `SELECT date_trunc('week', day)::date::text AS "týden od", sum(week_first) AS "WAU"
+FROM telemetry.actives_daily WHERE app = $1 AND day >= $2::date GROUP BY 1 ORDER BY 1`},
+			{"MAU po měsících", `SELECT to_char(day, 'YYYY-MM') AS "měsíc", sum(month_first) AS "MAU"
+FROM telemetry.actives_daily WHERE app = $1 AND day >= $2::date GROUP BY 1 ORDER BY 1`},
+		},
+	},
+	{
+		Title: "10. LiveOps",
+		Note:  "Slovník TelemetryDictionary.liveOps (ol1n_telemetry 0.2.0), události posílá ol1n_liveops. tier je společná vlastnost appky.",
+		Tables: []Table{
+			{"Hlavní akce (core_action)", eCTE + `
+SELECT props->>'action' AS akce, coalesce(props->>'tier', '') AS tier, count(*) AS "počet", count(DISTINCT session) AS "relací"
+FROM e WHERE name = 'core_action' GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT 30`},
+			{"Hodnocení, paywall, notifikace", eCTE + `
+SELECT name AS "událost", coalesce(props->>'moment', props->>'result', '') AS hodnota, count(*) AS "počet", count(DISTINCT session) AS "relací"
+FROM e WHERE name IN ('review_requested', 'store_review_link', 'paywall_view', 'notif_optin')
+GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`},
+			{"Dropy", eCTE + `
+SELECT props->>'drop' AS "drop", count(*) FILTER (WHERE name = 'drop_seen') AS "viděno",
+  count(*) FILTER (WHERE name = 'drop_open') AS "otevřeno",
+  count(*) FILTER (WHERE name = 'drop_open' AND props->>'via' = 'card') AS karta,
+  count(*) FILTER (WHERE name = 'drop_open' AND props->>'via' = 'notif') AS notif,
+  count(*) FILTER (WHERE name = 'drop_open' AND props->>'via' IN ('apple_event', 'cpp', 'play_promo')) AS store,
+  count(*) FILTER (WHERE name = 'drop_open' AND props->>'via' = 'web') AS web,
+  count(*) FILTER (WHERE name = 'notif_open') AS "notif_open"
+FROM e WHERE name IN ('drop_seen', 'drop_open', 'notif_open') GROUP BY 1 ORDER BY 3 DESC, 2 DESC, 1 LIMIT 30`},
+		},
+	},
+}
+
+// PulseSQL: one row per app with pulse data. $1 = today (UTC date); only finished days, weeks and months.
+const PulseSQL = `WITH a AS (
+  SELECT * FROM telemetry.actives_daily WHERE day >= (date_trunc('month', $1::date) - interval '1 month')::date AND day < $1::date
+), b AS (SELECT $1::date - 1 AS yesterday, date_trunc('week', $1::date)::date AS this_week, date_trunc('month', $1::date)::date AS this_month)
+SELECT a.app AS appka,
+  coalesce(sum(day_first) FILTER (WHERE day = b.yesterday), 0) AS "DAU včera",
+  round(coalesce(sum(day_first) FILTER (WHERE day > b.yesterday - 7), 0) / 7.0, 1) AS "DAU ø 7 dní",
+  coalesce(sum(week_first) FILTER (WHERE day >= b.this_week - 7 AND day < b.this_week), 0) AS "WAU minulý týden",
+  coalesce(sum(month_first) FILTER (WHERE day < b.this_month), 0) AS "MAU minulý měsíc",
+  coalesce(sum(month_first) FILTER (WHERE day >= b.this_month), 0) AS "MAU tento měsíc zatím"
+FROM a, b GROUP BY a.app ORDER BY 3 DESC, 1`
+
+// Pulse writes DAU, WAU and MAU of every app that sends the pulse flags (LIVEOPS §6.2).
+func Pulse(ctx context.Context, q Querier, w io.Writer, now time.Time) error {
+	u := now.UTC()
+	today := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+	fmt.Fprintf(w, "# Pulse k %s (UTC)\n\nAktivní instalace bez identifikátoru z app_open (ol1n_telemetry 0.2.0), bez testerů. "+
+		"Jen dokončené dny, týdny a měsíce, kromě posledního sloupce.\n\n", today.Format("2006-01-02"))
+	cols, rows, err := q.Query(ctx, PulseSQL, today)
+	if err != nil {
+		return fmt.Errorf("pulse: %w", err)
+	}
+	Markdown(w, cols, rows)
+	return nil
 }
 
 // Report writes the Markdown answer to §1 for app since `since`. now only labels the window.
