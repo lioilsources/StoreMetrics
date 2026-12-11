@@ -121,8 +121,16 @@ Schéma `telemetry` v databázi `store_metrics` (`internal/db/telemetry.sql`, id
 | `telemetry.events` | app, čas příjmu, čas události, den, relace, pořadí, název, země (`CF-IPCountry`), `props jsonb` |
 | `telemetry.ingest_stats` | denní počty požadavků a událostí podle výsledku (`accepted`, `duplicate`, `bad_props`, `bad_key`, …) |
 | `telemetry.events_daily` | denní agregáty smazaných událostí (název, platforma, verze, země, tester) bez ID relace; zůstávají napořád |
+| `telemetry.actives_daily` | pulse: denní součty příznaků `day_first`, `week_first`, `month_first` z `app_open` (den, appka, platforma); zůstávají napořád |
 
 `app_open` s `first_session: true` (ne od testerů) přičte jedničku do `first_open` (den, appka, platforma, kampaň).
+
+`app_open` z `ol1n_telemetry` ≥ 0.2.0 nese příznaky prvního otevření dne, týdne (od pondělí) a měsíce v místním čase zařízení. Každý přijatý (ne od testerů) přičte své příznaky do `telemetry.actives_daily`. Z toho jsou aktivní instalace bez identifikátoru (pulse, plán LIVEOPS §6.2): DAU = `day_first` dne, WAU = součet `week_first` za týden, MAU = součet `month_first` za měsíc. Den je UTC den události, takže okraje týdne a měsíce se o časové pásmo liší.
+
+```
+store-metrics pulse                    # DAU včera, ø 7 dní, WAU minulý týden, MAU minulý a tento měsíc, všechny appky
+store-metrics report <app> --since 90d # oddíl 9 pulse po dnech/týdnech/měsících, oddíl 10 LiveOps (core_action, hodnocení, dropy)
+```
 
 Uchování: `ingest` jednou denně smaže syrové události starší než `retention_days` appky a sečte je do `events_daily`. Ručně: `store-metrics telemetry prune`. Změna uchování nebo vypnutí země pro appku: `UPDATE telemetry.apps SET retention_days = …, store_country = false WHERE id = '…'`.
 
