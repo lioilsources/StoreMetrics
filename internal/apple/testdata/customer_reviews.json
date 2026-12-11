@@ -1,0 +1,8 @@
+{"data":[
+ {"type":"customerReviews","id":"r1","attributes":{"rating":5,"title":"Super","body":"Hraju každý den","reviewerNickname":"nick-must-not-be-kept","createdDate":"2026-12-01T10:00:00-08:00","territory":"CZE"},
+  "relationships":{"response":{"data":{"type":"customerReviewResponses","id":"p1"}}}},
+ {"type":"customerReviews","id":"r2","attributes":{"rating":2,"title":"Padá","body":"Po aktualizaci spadne","reviewerNickname":"x","createdDate":"2026-12-02T08:00:00Z","territory":"SVK"},
+  "relationships":{"response":{"data":null}}},
+ {"type":"customerReviews","id":"r3","attributes":{"rating":0,"title":"","body":"","createdDate":"2026-12-02T08:00:00Z","territory":"USA"}}
+],
+"included":[{"type":"customerReviewResponses","id":"p1","attributes":{"responseBody":"Díky!","lastModifiedDate":"2026-12-02T09:00:00Z"}}]}

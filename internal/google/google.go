@@ -48,7 +48,7 @@ type Client struct {
 		TokenURI    string `json:"token_uri"`
 	}
 	key  *rsa.PrivateKey
-	tok  string
+	toks map[string]string // access token per scope
 	HTTP *http.Client
 }
 
@@ -85,13 +85,18 @@ func New(saPath, bucket string) (*Client, error) {
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-func (c *Client) token() (string, error) {
-	if c.tok != "" {
-		return c.tok, nil
+const scopeGCS = "https://www.googleapis.com/auth/devstorage.read_only"
+
+func (c *Client) token() (string, error) { return c.tokenFor(scopeGCS) }
+
+// tokenFor returns an access token for scope, cached per scope for the run.
+func (c *Client) tokenFor(scope string) (string, error) {
+	if t := c.toks[scope]; t != "" {
+		return t, nil
 	}
 	h, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT"})
 	now := time.Now().Unix()
-	p, _ := json.Marshal(map[string]any{"iss": c.sa.ClientEmail, "scope": "https://www.googleapis.com/auth/devstorage.read_only",
+	p, _ := json.Marshal(map[string]any{"iss": c.sa.ClientEmail, "scope": scope,
 		"aud": c.sa.TokenURI, "iat": now, "exp": now + 3000})
 	in := b64(h) + "." + b64(p)
 	sum := sha256.Sum256([]byte(in))
@@ -112,8 +117,11 @@ func (c *Client) token() (string, error) {
 	if t.AccessToken == "" {
 		return "", fmt.Errorf("google token: %s", t.Error)
 	}
-	c.tok = t.AccessToken
-	return c.tok, nil
+	if c.toks == nil {
+		c.toks = map[string]string{}
+	}
+	c.toks[scope] = t.AccessToken
+	return t.AccessToken, nil
 }
 
 func (c *Client) get(u string) ([]byte, error) {
