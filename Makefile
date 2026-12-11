@@ -21,7 +21,7 @@ deploy: test build
 	rsync -a apps.yaml deploy/docker-compose.yml deploy/Caddyfile $(HOST):~/$(DIR)/
 	rsync -a deploy/store-metrics.service deploy/store-metrics.timer $(HOST):~/.config/systemd/user/
 	ssh $(HOST) 'systemctl --user daemon-reload && systemctl --user enable --now store-metrics.timer'
-	ssh $(HOST) 'cd ~/$(DIR) && if [ -n "$$(docker compose ps -q ingest 2>/dev/null)" ]; then docker compose up -d --no-deps ingest caddy cloudflared && docker compose restart ingest caddy; fi'
+	ssh $(HOST) 'cd ~/$(DIR) && if [ -n "$$(docker compose ps -q ingest 2>/dev/null)" ]; then docker compose up -d --no-deps ingest mcp caddy cloudflared && docker compose restart ingest caddy; fi'
 	ssh $(HOST) "echo '{\"ts\":\"'\$$(date -u +%FT%TZ)'\",\"who\":\"$(USER)@M2\",\"repo\":\"store-metrics\",\"action\":\"deploy\"}' >> ~/deploy/events.jsonl"
 
 .PHONY: build test deploy
