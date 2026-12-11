@@ -1,8 +1,7 @@
 # Apps the collector loads. apple_skus = SKU / Parent Identifier as it appears in Apple Sales reports
 # (some apps use a custom SKU, others the bundle id). play_package = Play package name.
-# An app that is not in a store yet has no apple_skus and no play_package: the daily collector
-# loads nothing for it, but the id exists for telemetry keys (`store-metrics telemetry key new <id>`).
-# Add the store identifiers once the app is published.
+# An app that is not in a store yet may list its identifiers anyway: unknown ones just load nothing. The id also
+# serves telemetry keys (`store-metrics telemetry key new <id>`).
 apps:
   - id: mirrorbooth
     name: Mirror Booth
@@ -38,27 +37,89 @@ apps:
     play_package: com.ol1n.kaceny
   - id: webtoon
     name: Toonfork
+    apple_skus: [ol1nwebtoon, com.ol1n.webtoon]
     play_package: com.ol1n.webtoon
   - id: hajanek
     name: Hajánek
+    apple_skus: [ol1nhajanek, com.ol1n.hajanek]
     play_package: com.ol1n.hajanek
-
-  # Telemetry only for now: not in a store yet, so no store identifiers.
   - id: papanek
     name: Papánek
+    apple_skus: [ol1npapanek, com.ol1n.papanek]
+    play_package: com.ol1n.papanek
   - id: behanek
     name: Běhánek
+    apple_skus: [ol1nbehanekcom, com.ol1n.behanek]
     play_package: com.ol1n.behanek
   - id: immunorun
     name: ImmunoRun
+    apple_skus: [ol1nbiodefenserogue, com.ol1n.bioDefenseRogue]
+    play_package: com.ol1n.bioDefenseRogue
   - id: handwrittenstickers
     name: HandWrittenStickers
+    apple_skus: [ol1nhandwrittenstickers, com.ol1n.handwrittenStickers]
     play_package: com.ol1n.handwrittenStickers
   - id: alienmatch
     name: AlienMatch
+    apple_skus: [ol1nalienmatch, com.ol1n.alienmatch]
   - id: restyler
     name: Restyler
+    apple_skus: [ol1nrestyler, com.ol1n.restyler]
   - id: tlumocnik
     name: Tlumočník
+    apple_skus: [ol1ntlumocnik, com.ol1n.tlumocnik]
   - id: djfy
     name: DJfy
+    apple_skus: [ol1ndjfy, com.ol1n.djfy]
+  - id: archion
+    name: Archion
+    apple_skus: [ol1norbitron, com.ol1n.orbitronTactics]
+    play_package: com.ol1n.orbitronTactics
+  - id: astro
+    name: Astro
+    apple_skus: [ol1nastro, com.ol1n.astro]
+    play_package: com.ol1n.astro
+  - id: chemomat
+    name: ChemoMat
+    apple_skus: [ol1nchemomat, com.ol1n.chemomat]
+    play_package: com.ol1n.chemomat
+  - id: doodlebugs
+    name: Doodlebugs Revival
+    apple_skus: [DoodlebugsRevival, com.ol1n.doodlebugsRevival]
+    play_package: com.ol1n.doodlebugsRevival
+  - id: kittens
+    name: Koťátka
+    apple_skus: [ol1nkittens, com.ol1n.kittens]
+    play_package: com.ol1n.kittens
+  - id: megajob
+    name: MegaJob
+    apple_skus: [ol1nmegajob, com.ol1n.megajob]
+    play_package: com.ol1n.megajob
+  - id: mutant
+    name: Mutanti
+    apple_skus: [ol1nmutant, com.ol1n.mutant]
+    play_package: com.ol1n.mutant
+  - id: naproti
+    name: Naproti
+    apple_skus: [ol1nnaproti, com.ol1n.naproti]
+    play_package: com.ol1n.naproti
+  - id: pravdomer
+    name: Pravdoměr
+    apple_skus: [ol1npravdomer, com.ol1n.pravdomer]
+    play_package: com.ol1n.pravdomer
+  - id: princesschess
+    name: Princess Chess
+    apple_skus: [princesschess, com.ol1n.princesschess]
+    play_package: com.ol1n.princesschess
+  - id: rymomat
+    name: RymoMat
+    apple_skus: [rymomat, com.ol1n.rymomat]
+    play_package: com.ol1n.rymomat
+  - id: skatepark
+    name: "Skatepark: Chřestýš"
+    apple_skus: [ol1nchrestysskatepark, com.ol1n.chrestysSkatepark]
+    play_package: com.ol1n.chrestysSkatepark
+  - id: terrareality
+    name: TerraReality
+    apple_skus: [ol1nterrareality, com.ol1n.terrareality]
+    play_package: com.ol1n.terrareality

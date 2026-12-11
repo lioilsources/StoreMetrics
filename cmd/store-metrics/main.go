@@ -51,6 +51,7 @@ func main() {
 	cfgPath := flag.String("config", env("APPS_CONFIG", "apps.yaml"), "apps.yaml")
 	days := flag.Int("apple-days", 45, "how many past days of Apple Sales to make sure are loaded")
 	only := flag.String("only", "", "apple | google | web | ratings (default all)")
+	reload := flag.Bool("reload", false, "reload days and months already loaded (after adding apps to apps.yaml); Apple reuses raw TSVs")
 	flag.Parse()
 	log.SetFlags(0)
 
@@ -84,12 +85,12 @@ func main() {
 	var failed []string
 
 	if *only == "" || *only == "apple" {
-		if err := runApple(ctx, d, raw, *days, allApps, func(s string) string { return skuToApp[strings.ToLower(s)] }); err != nil {
+		if err := runApple(ctx, d, raw, *days, *reload, allApps, func(s string) string { return skuToApp[strings.ToLower(s)] }); err != nil {
 			failed = append(failed, "apple: "+err.Error())
 		}
 	}
 	if *only == "" || *only == "google" {
-		if err := runGoogle(ctx, d, raw, pkgToApp); err != nil {
+		if err := runGoogle(ctx, d, raw, *reload, pkgToApp); err != nil {
 			failed = append(failed, "google: "+err.Error())
 		}
 	}
@@ -120,7 +121,7 @@ func main() {
 	log.Print("ok")
 }
 
-func runApple(ctx context.Context, d *db.DB, raw string, days int, allApps []string, appOf func(string) string) error {
+func runApple(ctx context.Context, d *db.DB, raw string, days int, reload bool, allApps []string, appOf func(string) string) error {
 	c, err := apple.New(os.Getenv("ASC_KEY_ID"), os.Getenv("ASC_ISSUER_ID"), os.Getenv("ASC_KEY_PATH"), os.Getenv("ASC_VENDOR"))
 	if err != nil {
 		return err
@@ -132,10 +133,14 @@ func runApple(ctx context.Context, d *db.DB, raw string, days int, allApps []str
 	loaded := 0
 	for i := days; i >= 1; i-- {
 		day := today.AddDate(0, 0, -i)
-		if ok, _ := d.HaveDay(ctx, "apple", "sales", day); ok {
+		if ok, _ := d.HaveDay(ctx, "apple", "sales", day); ok && !reload {
 			continue
 		}
-		tsv, err := c.SalesTSV(day)
+		rawFile := filepath.Join(dir, "sales_"+day.Format("2006-01-02")+".tsv")
+		tsv, err := os.ReadFile(rawFile)
+		if err != nil || !reload {
+			tsv, err = c.SalesTSV(day)
+		}
 		if errors.Is(err, apple.ErrNotYet) {
 			continue // Apple publishes with a ~1 day delay; retried next run
 		}
@@ -144,7 +149,7 @@ func runApple(ctx context.Context, d *db.DB, raw string, days int, allApps []str
 			errs = append(errs, err)
 			continue
 		}
-		_ = os.WriteFile(filepath.Join(dir, "sales_"+day.Format("2006-01-02")+".tsv"), tsv, 0o644)
+		_ = os.WriteFile(rawFile, tsv, 0o644)
 		rows, unknown, err := apple.Parse(tsv, appOf)
 		if err == nil {
 			err = d.ReplaceSlice(ctx, "apple", "sales", day, day, allApps, rows)
@@ -165,17 +170,17 @@ func runApple(ctx context.Context, d *db.DB, raw string, days int, allApps []str
 	return errors.Join(errs...)
 }
 
-func runGoogle(ctx context.Context, d *db.DB, raw string, pkgToApp map[string]string) error {
+func runGoogle(ctx context.Context, d *db.DB, raw string, reload bool, pkgToApp map[string]string) error {
 	c, err := google.New(os.Getenv("GOOGLE_SA_JSON"), os.Getenv("GCS_BUCKET"))
 	if err != nil {
 		return err
 	}
-	// First successful run backfills everything the bucket has; later runs reload the last two months
-	// (monthly files are rewritten during the month).
+	// First successful run (or -reload) backfills everything the bucket has; later runs reload the last
+	// two months (monthly files are rewritten during the month).
 	var everOK bool
 	_ = d.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM collector_runs WHERE store='google' AND ok)`).Scan(&everOK)
 	cutoff := time.Time{}
-	if everOK {
+	if everOK && !reload {
 		n := time.Now().UTC()
 		cutoff = time.Date(n.Year(), n.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
 	}

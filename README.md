@@ -41,7 +41,9 @@ Weby (`store` = `web`, `app_id` = doména, např. `olin.now`, `ol1n.com`) se na�
 
 `downloads` se nesčítá přes různé `kind` (u Play znamená jednou instalace, jednou akvizici z listingu).
 
-Které appky se načítají, určuje `apps.yaml` (Apple SKU a Play package name). Appka, která ještě není v obchodě, tam je jen s `id` a `name`: collector pro ni nic nestahuje, ale id slouží pro klíče měření. Store identifikátory se doplní po vydání.
+Které appky se načítají, určuje `apps.yaml` (Apple SKU a Play package name). Identifikátory můžou být uvedené i u appky, která ještě není v obchodě: neznámé SKU nebo balíček prostě nic nenačtou. Id slouží i pro klíče měření.
+
+Po přidání appky do `apps.yaml` se historie načte jednorázově přes `store-metrics -reload -apple-days 400`. Apple znovu použije uložené TSV z `raw/apple`, Google načte všechny měsíce z bucketu.
 
 ## Vývoj a nasazení
 
