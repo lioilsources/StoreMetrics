@@ -52,3 +52,17 @@ CREATE TABLE IF NOT EXISTS telemetry.events_daily (
   count        integer NOT NULL DEFAULT 0,
   PRIMARY KEY (day, app, name, platform, app_version, country, tester)
 );
+
+-- Pulse (LIVEOPS plan §6.2): active installs without an identifier. ol1n_telemetry 0.2.0 marks app_open with
+-- day_first / week_first / month_first (first open of the device's local day, Monday-start week, month); each
+-- inserted app_open adds its flags here, on the UTC day of the event. Tester builds do not count. Kept forever.
+-- DAU = day_first of a day; WAU = week_first summed over a week; MAU = month_first summed over a month.
+CREATE TABLE IF NOT EXISTS telemetry.actives_daily (
+  day          date    NOT NULL,
+  app          text    NOT NULL,
+  platform     text    NOT NULL DEFAULT '',
+  day_first    integer NOT NULL DEFAULT 0,
+  week_first   integer NOT NULL DEFAULT 0,
+  month_first  integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, app, platform)
+);

@@ -38,3 +38,35 @@ CREATE INDEX IF NOT EXISTS collector_runs_lookup ON collector_runs (store, kind,
 CREATE TABLE IF NOT EXISTS qr_scans   (date date NOT NULL, campaign text NOT NULL, os text NOT NULL DEFAULT '', country text NOT NULL DEFAULT '', scans integer NOT NULL DEFAULT 0, PRIMARY KEY (date, campaign, os, country));
 CREATE TABLE IF NOT EXISTS first_open (date date NOT NULL, app_id text NOT NULL, platform text NOT NULL, campaign text NOT NULL DEFAULT '', count integer NOT NULL DEFAULT 0, PRIMARY KEY (date, app_id, platform, campaign));
 CREATE TABLE IF NOT EXISTS qr_placements (place text PRIMARY KEY, placed_on date, print_cost_czk numeric(10,2));
+
+-- Ratings and reviews (LIVEOPS plan, phase 1). ratings_daily: one snapshot per collector day.
+-- Apple: public lookup per storefront (avg_rating, rating_count, all versions). Google: Play ratings export
+-- (avg_rating = total average, daily_avg = average of that day's ratings; no counts), country '' = overview.
+CREATE TABLE IF NOT EXISTS ratings_daily (
+  date          date         NOT NULL,
+  store         text         NOT NULL,
+  app_id        text         NOT NULL,
+  country       text         NOT NULL DEFAULT '',
+  avg_rating    numeric(4,3),
+  rating_count  integer,
+  daily_avg     numeric(4,3),
+  PRIMARY KEY (date, store, app_id, country)
+);
+-- Reviews with text. No reviewer name or id is stored. territory: Apple ISO 3166 alpha-3; lang: Play reviewer language.
+CREATE TABLE IF NOT EXISTS reviews (
+  store        text        NOT NULL,
+  review_id    text        NOT NULL,
+  app_id       text        NOT NULL,
+  at           timestamptz NOT NULL,
+  rating       smallint    NOT NULL,
+  title        text        NOT NULL DEFAULT '',
+  body         text        NOT NULL DEFAULT '',
+  territory    text        NOT NULL DEFAULT '',
+  lang         text        NOT NULL DEFAULT '',
+  app_version  text        NOT NULL DEFAULT '',
+  reply        text        NOT NULL DEFAULT '',
+  replied_at   timestamptz,
+  first_seen   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (store, review_id)
+);
+CREATE INDEX IF NOT EXISTS reviews_app_at ON reviews (app_id, at);

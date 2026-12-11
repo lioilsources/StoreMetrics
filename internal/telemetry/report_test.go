@@ -22,8 +22,8 @@ func (f *fakeQuerier) Query(_ context.Context, sql string, args ...any) ([]strin
 }
 
 func TestReportCoversAllQuestions(t *testing.T) {
-	if len(Sections) != 8 {
-		t.Fatalf("%d sections, want the 8 questions of §1", len(Sections))
+	if len(Sections) != 10 {
+		t.Fatalf("%d sections, want the 8 questions of §1 plus pulse and LiveOps", len(Sections))
 	}
 	for _, s := range Sections {
 		for _, tb := range s.Tables {
@@ -111,5 +111,29 @@ func TestParseSince(t *testing.T) {
 		if (err != nil) != tc.err || (!tc.err && !got.Equal(tc.want)) {
 			t.Errorf("ParseSince(%q) = %v, %v", tc.in, got, err)
 		}
+	}
+}
+
+type pulseQuerier struct{ args []any }
+
+func (p *pulseQuerier) Query(_ context.Context, sql string, args ...any) ([]string, [][]any, error) {
+	p.args = args
+	return []string{"appka", "DAU včera"}, [][]any{{"papanek", int64(12)}}, nil
+}
+
+func TestPulse(t *testing.T) {
+	if !strings.Contains(PulseSQL, "telemetry.actives_daily") || !strings.Contains(PulseSQL, "day < $1::date") {
+		t.Fatal("pulse must read actives_daily and skip today")
+	}
+	q := &pulseQuerier{}
+	var out bytes.Buffer
+	if err := Pulse(context.Background(), q, &out, testNow); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.args) != 1 || q.args[0] != time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC) {
+		t.Errorf("args = %v, want [2026-11-14]", q.args)
+	}
+	if md := out.String(); !strings.Contains(md, "# Pulse k 2026-11-14") || !strings.Contains(md, "| papanek | 12 |") {
+		t.Errorf("pulse output:\n%s", md)
 	}
 }

@@ -26,6 +26,17 @@ Vedle toho příjemce anonymního měření z appek (`telemetry-ingest`, sekce [
 | Web | totéž po zemích | `zone_country` | `impressions` = požadavky |
 | Web | Cloudflare Web Analytics (`rumPageloadEventsAdaptiveGroups`) | `visits` | skutečné prohlížeče: `page_views` = načtení stránky, `impressions` = návštěvy, `source` = host + cesta, `campaign` = odkazující doména |
 
+### Hodnocení a recenze
+
+| Store | Zdroj | Tabulka | Poznámka |
+|---|---|---|---|
+| Apple | veřejné iTunes lookup API po obchodech (`RATINGS_COUNTRIES`, výchozí cz, sk, us, gb, de) | `ratings_daily` | denní snímek: průměr a počet hodnocení všech verzí; bez klíče, mezi dotazy 3 s |
+| Google | `stats/ratings/*_overview.csv` a `*_country.csv` | `ratings_daily` | denní a celkový průměr (`daily_avg`, `avg_rating`), počty export nemá; `country` = '' je přehled |
+| Apple | App Store Connect `customerReviews` | `reviews` | jen s `APPLE_REVIEWS_KEY_ID`: klíč s rolí Admin, App Manager nebo Customer Support (klíč Finance dostane 403); posledních 200 recenzí na appku |
+| Google | Play Developer API `reviews.list` | `reviews` | jen s `PLAY_REVIEWS=1` a oprávněním „Reply to reviews“ u servisního účtu; Play vrací jen poslední týden, historie roste od prvního běhu |
+
+Recenze se ukládají bez jména a ID autora; nová verze textu nebo odpověď přepíše starou. Veřejný RSS feed recenzí Applu už nic nevrací, proto jen přes API. `store-metrics -only ratings` načte jen tohle, `store-metrics ratings [--since 30d]` vypíše poslední hodnocení a recenze v Markdownu.
+
 Weby (`store` = `web`, `app_id` = doména, např. `olin.now`, `ol1n.com`) se načítají, jen když je v `.env` `CF_API_TOKEN` (token jen pro čtení: Zone → Analytics → Read pro každou zónu a Account → Account Analytics → Read) a `CF_SITES` (`app:zone_id[:site_tag]`, odděleno čárkou); `visits` navíc potřebuje `CF_ACCOUNT_ID` a site tag zapnutého Web Analytics. Každý běh přepíše posledních 30 dní. Zóna ol1n.com zahrnuje i subdomény služeb za tunelem (llm, comfyui, status), její požadavky tedy nejsou jen web.
 
 `downloads` se nesčítá přes různé `kind` (u Play znamená jednou instalace, jednou akvizici z listingu).
@@ -112,8 +123,16 @@ Schéma `telemetry` v databázi `store_metrics` (`internal/db/telemetry.sql`, id
 | `telemetry.events` | app, čas příjmu, čas události, den, relace, pořadí, název, země (`CF-IPCountry`), `props jsonb` |
 | `telemetry.ingest_stats` | denní počty požadavků a událostí podle výsledku (`accepted`, `duplicate`, `bad_props`, `bad_key`, …) |
 | `telemetry.events_daily` | denní agregáty smazaných událostí (název, platforma, verze, země, tester) bez ID relace; zůstávají napořád |
+| `telemetry.actives_daily` | pulse: denní součty příznaků `day_first`, `week_first`, `month_first` z `app_open` (den, appka, platforma); zůstávají napořád |
 
 `app_open` s `first_session: true` (ne od testerů) přičte jedničku do `first_open` (den, appka, platforma, kampaň).
+
+`app_open` z `ol1n_telemetry` ≥ 0.2.0 nese příznaky prvního otevření dne, týdne (od pondělí) a měsíce v místním čase zařízení. Každý přijatý (ne od testerů) přičte své příznaky do `telemetry.actives_daily`. Z toho jsou aktivní instalace bez identifikátoru (pulse, plán LIVEOPS §6.2): DAU = `day_first` dne, WAU = součet `week_first` za týden, MAU = součet `month_first` za měsíc. Den je UTC den události, takže okraje týdne a měsíce se o časové pásmo liší.
+
+```
+store-metrics pulse                    # DAU včera, ø 7 dní, WAU minulý týden, MAU minulý a tento měsíc, všechny appky
+store-metrics report <app> --since 90d # oddíl 9 pulse po dnech/týdnech/měsících, oddíl 10 LiveOps (core_action, hodnocení, dropy)
+```
 
 Uchování: `ingest` jednou denně smaže syrové události starší než `retention_days` appky a sečte je do `events_daily`. Ručně: `store-metrics telemetry prune`. Změna uchování nebo vypnutí země pro appku: `UPDATE telemetry.apps SET retention_days = …, store_country = false WHERE id = '…'`.
 
