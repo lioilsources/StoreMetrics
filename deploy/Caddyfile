@@ -22,6 +22,12 @@
 		Cache-Control no-store
 	}
 
+	# MCP connector for the dashboard: only on MCP_HOST, which Cloudflare Access protects.
+	@mcp host {$MCP_HOST}
+	handle @mcp {
+		reverse_proxy mcp:8080
+	}
+
 	@ingest path /v1/batch /healthz
 	handle @ingest {
 		reverse_proxy ingest:8080 {

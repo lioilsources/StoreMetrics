@@ -47,12 +47,38 @@ services:
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
 
+  # Read-only MCP connector for the metrics dashboard (tools metrics_daily, collector_status).
+  # Cloudflare Access guards MCP_HOST; Caddy routes only that hostname here.
+  mcp:
+    image: gcr.io/distroless/static-debian12:nonroot
+    container_name: store-metrics-mcp
+    profiles: [telemetry]
+    restart: unless-stopped
+    depends_on: [db]
+    entrypoint: ["/app/metrics-mcp"]
+    environment:
+      DATABASE_URL: postgres://store_metrics:${POSTGRES_PASSWORD}@db:5432/store_metrics?sslmode=disable&pool_max_conns=2
+      LISTEN: ":8080"
+      GOMEMLIMIT: 28MiB
+    volumes:
+      - ./bin/metrics-mcp:/app/metrics-mcp:ro
+    healthcheck:
+      test: ["CMD", "/app/metrics-mcp", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+    mem_limit: 48m
+    logging: *logging
+
   caddy:
     image: caddy:2-alpine
     container_name: store-metrics-caddy
     profiles: [telemetry]
     restart: unless-stopped
-    depends_on: [ingest]
+    depends_on: [ingest, mcp]
+    environment:
+      # Hostname of the MCP connector; unset keeps the MCP route closed.
+      MCP_HOST: ${MCP_HOST:-mcp.invalid}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     mem_limit: 48m  # measured ~31 MB idle on JODA (2026-11-15); 32m left no headroom
