@@ -254,3 +254,23 @@ func FirstOpen(ev Event) (platform, campaign string, ok bool) {
 	campaign, _ = ev.Props["campaign"].(string)
 	return platform, campaign, true
 }
+
+// Active is the pulse part of an app_open (ol1n_telemetry 0.2.0): which of day_first, week_first and
+// month_first it carries. ok is false for other events, tester builds and an app_open without any flag.
+type Active struct {
+	Platform         string
+	Day, Week, Month bool
+}
+
+// Actives reports what ev adds to telemetry.actives_daily.
+func Actives(ev Event) (Active, bool) {
+	if ev.Name != "app_open" || ev.Props["tester"] == true {
+		return Active{}, false
+	}
+	a := Active{Day: ev.Props["day_first"] == true, Week: ev.Props["week_first"] == true, Month: ev.Props["month_first"] == true}
+	if !a.Day && !a.Week && !a.Month {
+		return Active{}, false
+	}
+	a.Platform, _ = ev.Props["platform"].(string)
+	return a, true
+}
