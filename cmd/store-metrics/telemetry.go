@@ -21,11 +21,12 @@ const telemetryUsage = `usage:
   store-metrics telemetry key revoke <app>   revoke the key: released builds stop sending within a minute
   store-metrics telemetry prune              delete raw events past retention (ingest also does it daily)
   store-metrics report <app> [--since 7d]    Markdown answers to PLAN-analytika §1, pulse and LiveOps
-  store-metrics pulse                        DAU, WAU and MAU of every app (LIVEOPS §6.2)`
+  store-metrics pulse                        DAU, WAU and MAU of every app (LIVEOPS §6.2)
+  store-metrics ratings [--since 30d]        latest ratings and recent reviews of all apps`
 
 // subcommand runs `telemetry …`, `report …` and `pulse`. ok is false when args are not a subcommand (collector run).
 func subcommand(args []string) (code int, ok bool) {
-	if len(args) == 0 || (args[0] != "telemetry" && args[0] != "report" && args[0] != "pulse") {
+	if len(args) == 0 || (args[0] != "telemetry" && args[0] != "report" && args[0] != "pulse" && args[0] != "ratings") {
 		return 0, false
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -46,6 +47,23 @@ func runSubcommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		defer d.Pool.Close()
 		return telemetry.Pulse(ctx, telemetry.PG{Pool: d.Pool}, out, now)
+
+	case args[0] == "ratings":
+		fs := flag.NewFlagSet("ratings", flag.ContinueOnError)
+		since := fs.String("since", "30d", "reviews window: 30d, 36h or 2026-11-01")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		from, err := telemetry.ParseSince(*since, now)
+		if err != nil {
+			return err
+		}
+		d, err := openDB(ctx)
+		if err != nil {
+			return err
+		}
+		defer d.Pool.Close()
+		return ratingsReport(ctx, telemetry.PG{Pool: d.Pool}, out, from, now)
 
 	case args[0] == "report":
 		fs := flag.NewFlagSet("report", flag.ContinueOnError)
