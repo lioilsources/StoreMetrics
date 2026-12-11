@@ -19,6 +19,7 @@ func TestAppsYAML(t *testing.T) {
 		t.Fatal(err)
 	}
 	idRe := regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
+	actionRe := regexp.MustCompile(`^[a-z][a-z0-9_]{1,39}$`) // an enum value of core_action
 	ids, skus, pkgs := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, a := range cfg.Apps {
 		if !idRe.MatchString(a.ID) {
@@ -37,6 +38,15 @@ func TestAppsYAML(t *testing.T) {
 			}
 			skus[s] = true
 		}
+		if a.Tier != "" && a.Tier != "A" && a.Tier != "B" && a.Tier != "C" {
+			t.Errorf("%s: tier %q, want A, B, C or empty", a.ID, a.Tier)
+		}
+		if a.CoreAction != "" && !actionRe.MatchString(a.CoreAction) {
+			t.Errorf("%s: core_action %q is not a token", a.ID, a.CoreAction)
+		}
+		if a.AppleID < 0 {
+			t.Errorf("%s: apple_id %d", a.ID, a.AppleID)
+		}
 		if a.PlayPackage != "" {
 			if pkgs[a.PlayPackage] {
 				t.Errorf("%s: package %q used twice", a.ID, a.PlayPackage)
@@ -49,6 +59,12 @@ func TestAppsYAML(t *testing.T) {
 		"restyler", "tlumocnik", "djfy"} {
 		if !ids[id] {
 			t.Errorf("telemetry app %q missing from apps.yaml", id)
+		}
+	}
+	// Apps that measure must never be kids apps (LIVEOPS §4).
+	for _, a := range cfg.Apps {
+		if a.Kids && (a.ID == "hajanek" || a.ID == "kirian" || a.ID == "papanek") {
+			t.Errorf("%s measures but is marked kids", a.ID)
 		}
 	}
 }

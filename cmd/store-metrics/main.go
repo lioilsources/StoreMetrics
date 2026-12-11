@@ -31,6 +31,13 @@ type App struct {
 	Name        string   `yaml:"name"`
 	AppleSKUs   []string `yaml:"apple_skus"`
 	PlayPackage string   `yaml:"play_package"`
+
+	// LiveOps (LIVEOPS plan §9, D12). The collector does not use them yet, except kids (no telemetry key).
+	AppleID    int64  `yaml:"apple_id"`    // App Store id, once the app is live
+	Game       bool   `yaml:"game"`        // a game in the stores (Play promotional content, Game Center)
+	Kids       bool   `yaml:"kids"`        // Kids category / Designed for Families: no telemetry, prompts only behind the parent gate
+	Tier       string `yaml:"tier"`        // drop cadence: A every 4–6 weeks, B quarterly, C none; empty = not planned
+	CoreAction string `yaml:"core_action"` // the app's main action for core_action (proposal until the app sends it)
 }
 
 type Config struct {

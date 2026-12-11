@@ -165,7 +165,7 @@ func openDB(ctx context.Context) (*db.DB, error) {
 	return d, nil
 }
 
-// knownApp keeps keys to app ids from apps.yaml, so telemetry joins metrics_daily.
+// knownApp keeps keys to app ids from apps.yaml, so telemetry joins metrics_daily. Kids apps get no key.
 func knownApp(app string) error {
 	path := env("APPS_CONFIG", "apps.yaml")
 	b, err := os.ReadFile(path)
@@ -178,6 +178,9 @@ func knownApp(app string) error {
 	}
 	ids := make([]string, 0, len(cfg.Apps))
 	for _, a := range cfg.Apps {
+		if a.ID == app && a.Kids {
+			return fmt.Errorf("%q is a kids app (kids: true in %s): it must not send telemetry", app, path)
+		}
 		ids = append(ids, a.ID)
 	}
 	if !slices.Contains(ids, app) {
