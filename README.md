@@ -124,13 +124,16 @@ Schéma `telemetry` v databázi `store_metrics` (`internal/db/telemetry.sql`, id
 | `telemetry.ingest_stats` | denní počty požadavků a událostí podle výsledku (`accepted`, `duplicate`, `bad_props`, `bad_key`, …) |
 | `telemetry.events_daily` | denní agregáty smazaných událostí (název, platforma, verze, země, tester) bez ID relace; zůstávají napořád |
 | `telemetry.actives_daily` | pulse: denní součty příznaků `day_first`, `week_first`, `month_first` z `app_open` (den, appka, platforma); zůstávají napořád |
+| `telemetry.cohorts_daily` | týdenní kohorty: počet `app_open` s `day_first` podle (pondělí týdne instalace, `day_index`, appka, platforma); zůstávají napořád |
 
 `app_open` s `first_session: true` (ne od testerů) přičte jedničku do `first_open` (den, appka, platforma, kampaň).
 
 `app_open` z `ol1n_telemetry` ≥ 0.2.0 nese příznaky prvního otevření dne, týdne (od pondělí) a měsíce v místním čase zařízení. Každý přijatý (ne od testerů) přičte své příznaky do `telemetry.actives_daily`. Z toho jsou aktivní instalace bez identifikátoru (pulse, plán LIVEOPS §6.2): DAU = `day_first` dne, WAU = součet `week_first` za týden, MAU = součet `month_first` za měsíc. Den je UTC den události, takže okraje týdne a měsíce se o časové pásmo liší.
 
+Od `ol1n_telemetry` 0.3.0 nese `app_open` s `day_first` i kohortu: `install_week` (týden instalace, převede se na jeho pondělí) a `day_index` (dny od instalace, strop 400). Každý přičte 1 do `telemetry.cohorts_daily`. Retence D*n* kohorty W = počet s (W, n) / počet s (W, 0). `store-metrics pulse` ukazuje D1, D7 a D30 posledních 12 dokončených týdnů; procenta až od 100 instalací v kohortě.
+
 ```
-store-metrics pulse                    # DAU včera, ø 7 dní, WAU minulý týden, MAU minulý a tento měsíc, všechny appky
+store-metrics pulse                    # DAU včera, ø 7 dní, WAU minulý týden, MAU minulý a tento měsíc, retence kohort, všechny appky
 store-metrics report <app> --since 90d # oddíl 9 pulse po dnech/týdnech/měsících, oddíl 10 LiveOps (core_action, hodnocení, dropy)
 ```
 
