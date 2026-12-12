@@ -2,63 +2,111 @@
 # (some apps use a custom SKU, others the bundle id). play_package = Play package name.
 # An app that is not in a store yet may list its identifiers anyway: unknown ones just load nothing. The id also
 # serves telemetry keys (`store-metrics telemetry key new <id>`).
+#
+# LiveOps fields (LIVEOPS plan §9), optional:
+#   apple_id     App Store id once live
+#   game         a game in the stores (Play promotional content, Game Center / Play Games)
+#   kids         Kids category or Designed for Families: no telemetry (no key is issued), review prompt and
+#                store links only behind the parent gate
+#   tier         drop cadence: A every 4–6 weeks, B quarterly, C none
+#   core_action  the app's main action for core_action; a proposal until the app sends it
 apps:
   - id: mirrorbooth
     name: Mirror Booth
     apple_skus: [com.ol1n.mirrorbooth]
     play_package: com.ab.mirrorbooth
+    apple_id: 6767824892
+    tier: A
+    core_action: photo_saved
   - id: swypekids
     name: SwypeKids
     apple_skus: [ol1nswypekids, com.ol1n.SwypeKids]
     play_package: com.ab.SwypeKids
+    apple_id: 6785485866
+    kids: true
+    tier: A
+    core_action: word_completed
   - id: puff
     name: Puff
     apple_skus: [ol1npuff, com.ol1n.puff]
     play_package: com.ol1n.puff
+    apple_id: 6808586613
+    game: true
+    tier: B
+    core_action: round_finished
   - id: kirian
     name: Kirian
     apple_skus: [com.ol1n.kiran]
     play_package: com.ab.kiran
+    apple_id: 6774868017
+    game: true
+    tier: A
+    core_action: run_finished
   - id: lexify
     name: Lexify
     apple_skus: [ol1nduolingocards, com.ol1n.duolingoCards]
     play_package: com.ab.duolingoCards
+    apple_id: 6784602743
+    tier: B
+    core_action: session_done
   - id: pohadkomat
     name: Pohádkomat
     apple_skus: [com.ol1n.storyteller]
     play_package: com.ol1n.storyteller
+    apple_id: 6816062136
+    tier: B
+    core_action: story_finished
   - id: poesie
     name: Poesie Simona Clinae
     apple_skus: [com.ol1n.PoetryStreamSC]
     play_package: com.ab.PoetryStreamSC
+    apple_id: 6767237393
+    tier: C
+    core_action: poem_read
   - id: kaceny
     name: Kačeny
     apple_skus: [com.ol1n.kaceny]
     play_package: com.ol1n.kaceny
+    game: true
+    tier: B
+    core_action: round_finished
   - id: webtoon
     name: Toonfork
     apple_skus: [ol1nwebtoon, com.ol1n.webtoon]
     play_package: com.ol1n.webtoon
+    apple_id: 6825365010
+    tier: B
+    core_action: episode_read
   - id: hajanek
     name: Hajánek
     apple_skus: [ol1nhajanek, com.ol1n.hajanek]
     play_package: com.ol1n.hajanek
+    apple_id: 6825362297
+    tier: B
+    core_action: session_completed
   - id: papanek
     name: Papánek
     apple_skus: [ol1npapanek, com.ol1n.papanek]
     play_package: com.ol1n.papanek
+    tier: A
+    core_action: recipe_cooked
   - id: behanek
     name: Běhánek
     apple_skus: [ol1nbehanekcom, com.ol1n.behanek]
     play_package: com.ol1n.behanek
+    tier: C
+    core_action: run_completed
   - id: immunorun
     name: ImmunoRun
     apple_skus: [ol1nbiodefenserogue, com.ol1n.bioDefenseRogue]
     play_package: com.ol1n.bioDefenseRogue
+    game: true
   - id: handwrittenstickers
     name: HandWrittenStickers
     apple_skus: [ol1nhandwrittenstickers, com.ol1n.handwrittenStickers]
     play_package: com.ol1n.handwrittenStickers
+    tier: B
+    core_action: sticker_exported
   - id: alienmatch
     name: AlienMatch
     apple_skus: [ol1nalienmatch, com.ol1n.alienmatch]
@@ -75,6 +123,8 @@ apps:
     name: Archion
     apple_skus: [ol1norbitron, com.ol1n.orbitronTactics]
     play_package: com.ol1n.orbitronTactics
+    apple_id: 6786616881
+    game: true
   - id: astro
     name: Astro
     apple_skus: [ol1nastro, com.ol1n.astro]
@@ -83,10 +133,14 @@ apps:
     name: ChemoMat
     apple_skus: [ol1nchemomat, com.ol1n.chemomat]
     play_package: com.ol1n.chemomat
+    game: true
+    kids: true
   - id: doodlebugs
     name: Doodlebugs Revival
     apple_skus: [DoodlebugsRevival, com.ol1n.doodlebugsRevival]
     play_package: com.ol1n.doodlebugsRevival
+    apple_id: 6785406119
+    game: true
   - id: kittens
     name: Koťátka
     apple_skus: [ol1nkittens, com.ol1n.kittens]
@@ -99,10 +153,14 @@ apps:
     name: Mutanti
     apple_skus: [ol1nmutant, com.ol1n.mutant]
     play_package: com.ol1n.mutant
+    game: true
+    kids: true
   - id: naproti
     name: Naproti
     apple_skus: [ol1nnaproti, com.ol1n.naproti]
     play_package: com.ol1n.naproti
+    game: true
+    kids: true
   - id: pravdomer
     name: Pravdoměr
     apple_skus: [ol1npravdomer, com.ol1n.pravdomer]
@@ -111,6 +169,9 @@ apps:
     name: Princess Chess
     apple_skus: [princesschess, com.ol1n.princesschess]
     play_package: com.ol1n.princesschess
+    apple_id: 6835740612
+    game: true
+    kids: true
   - id: rymomat
     name: RymoMat
     apple_skus: [rymomat, com.ol1n.rymomat]
