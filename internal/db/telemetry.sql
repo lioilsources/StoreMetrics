@@ -66,3 +66,15 @@ CREATE TABLE IF NOT EXISTS telemetry.actives_daily (
   month_first  integer NOT NULL DEFAULT 0,
   PRIMARY KEY (day, app, platform)
 );
+
+-- Weekly install cohorts (LIVEOPS D10, ol1n_telemetry 0.3.0): every inserted app_open with day_first and a
+-- cohort adds one to (install_week = its Monday, day_index). Day-n retention of cohort W =
+-- n at (W, n) / n at (W, 0). Tester builds do not count. Kept forever.
+CREATE TABLE IF NOT EXISTS telemetry.cohorts_daily (
+  install_week date    NOT NULL,
+  day_index    integer NOT NULL,
+  app          text    NOT NULL,
+  platform     text    NOT NULL DEFAULT '',
+  n            integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (install_week, day_index, app, platform)
+);

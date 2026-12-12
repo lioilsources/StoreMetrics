@@ -274,3 +274,38 @@ func Actives(ev Event) (Active, bool) {
 	a.Platform, _ = ev.Props["platform"].(string)
 	return a, true
 }
+
+// Max values of the app_open cohort (ol1n_telemetry 0.3.0).
+const (
+	maxInstallWeek = 10000
+	maxDayIndex    = 400
+)
+
+// Cohort is the install cohort of an app_open (ol1n_telemetry 0.3.0, LIVEOPS D10).
+type Cohort struct {
+	Platform string
+	Week     time.Time // Monday (UTC) of the install week
+	DayIndex int
+}
+
+// Cohorts reports what ev adds to telemetry.cohorts_daily: only an app_open with day_first and both
+// install_week and day_index in range, never from a tester build.
+func Cohorts(ev Event) (Cohort, bool) {
+	if ev.Name != "app_open" || ev.Props["tester"] == true || ev.Props["day_first"] != true {
+		return Cohort{}, false
+	}
+	w, ok1 := ev.Props["install_week"].(int64)
+	d, ok2 := ev.Props["day_index"].(int64)
+	if !ok1 || !ok2 || w < 1 || w > maxInstallWeek || d < 0 || d > maxDayIndex {
+		return Cohort{}, false
+	}
+	c := Cohort{Week: WeekMonday(int(w)), DayIndex: int(d)}
+	c.Platform, _ = ev.Props["platform"].(string)
+	return c, true
+}
+
+// WeekMonday is the Monday that starts week w as the client counts it (TelemetryCalendar.week:
+// Monday-based weeks since 1970, week 1 starts on 1970-01-05).
+func WeekMonday(w int) time.Time {
+	return time.Unix(0, 0).UTC().AddDate(0, 0, w*7-3)
+}

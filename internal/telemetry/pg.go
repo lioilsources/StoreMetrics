@@ -52,7 +52,7 @@ func (p PG) Placements(ctx context.Context) (map[string]bool, error) {
 
 // Insert stores events in one transaction. Duplicates of (app, session, seq) are skipped; every inserted
 // first app_open adds one to public.first_open (ANALYTICS_PLAN §5), every app_open with a pulse flag adds
-// its flags to telemetry.actives_daily (LIVEOPS §6.2).
+// its flags to telemetry.actives_daily (LIVEOPS §6.2) and its cohort to telemetry.cohorts_daily (D10).
 func (p PG) Insert(ctx context.Context, app string, receivedAt time.Time, evs []Event) (int, error) {
 	tx, err := p.Pool.Begin(ctx)
 	if err != nil {
@@ -92,13 +92,18 @@ ON CONFLICT (day, app, platform) DO UPDATE SET day_first = actives_daily.day_fir
   week_first = actives_daily.week_first + EXCLUDED.week_first, month_first = actives_daily.month_first + EXCLUDED.month_first`,
 				e.Day, app, a.Platform, b2i(a.Day), b2i(a.Week), b2i(a.Month))
 		}
+		if c, ok := Cohorts(e); ok {
+			fb.Queue(`INSERT INTO telemetry.cohorts_daily (install_week, day_index, app, platform, n) VALUES ($1,$2,$3,$4,1)
+ON CONFLICT (install_week, day_index, app, platform) DO UPDATE SET n = cohorts_daily.n + 1`,
+				c.Week, c.DayIndex, app, c.Platform)
+		}
 	}
 	if err := res.Close(); err != nil {
 		return 0, fmt.Errorf("insert events: %w", err)
 	}
 	if fb.Len() > 0 {
 		if err := tx.SendBatch(ctx, fb).Close(); err != nil {
-			return 0, fmt.Errorf("first_open / actives_daily: %w", err)
+			return 0, fmt.Errorf("first_open / actives_daily / cohorts_daily: %w", err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
