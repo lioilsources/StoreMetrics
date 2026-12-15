@@ -263,3 +263,37 @@ func TestActives(t *testing.T) {
 		})
 	}
 }
+
+func TestCohorts(t *testing.T) {
+	mon := time.Date(2026, 11, 9, 0, 0, 0, 0, time.UTC)
+	// TelemetryCalendar.week of 2026-11-09: days since 1970 = 20766, (20766+3)/7 = 2967.
+	if got := WeekMonday(2967); !got.Equal(mon) {
+		t.Fatalf("WeekMonday(2967) = %v, want %v", got, mon)
+	}
+	if got := WeekMonday(1); !got.Equal(time.Date(1970, 1, 5, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("WeekMonday(1) = %v", got)
+	}
+	open := func(p map[string]any) Event { return Event{Name: "app_open", Props: p} }
+	for _, tc := range []struct {
+		name string
+		ev   Event
+		want Cohort
+		ok   bool
+	}{
+		{"day 7", open(map[string]any{"day_first": true, "install_week": int64(2967), "day_index": int64(7), "platform": "ios"}),
+			Cohort{Platform: "ios", Week: mon, DayIndex: 7}, true},
+		{"not first today", open(map[string]any{"day_first": false, "install_week": int64(2967), "day_index": int64(7)}), Cohort{}, false},
+		{"v0.2 client", open(map[string]any{"day_first": true}), Cohort{}, false},
+		{"tester", open(map[string]any{"day_first": true, "tester": true, "install_week": int64(2967), "day_index": int64(0)}), Cohort{}, false},
+		{"index out of range", open(map[string]any{"day_first": true, "install_week": int64(2967), "day_index": int64(401)}), Cohort{}, false},
+		{"week zero", open(map[string]any{"day_first": true, "install_week": int64(0), "day_index": int64(0)}), Cohort{}, false},
+		{"other event", Event{Name: "screen_view", Props: map[string]any{"day_first": true, "install_week": int64(2967), "day_index": int64(0)}}, Cohort{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, ok := Cohorts(tc.ev)
+			if ok != tc.ok || c.Platform != tc.want.Platform || !c.Week.Equal(tc.want.Week) || c.DayIndex != tc.want.DayIndex {
+				t.Errorf("Cohorts = %+v, %v; want %+v, %v", c, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}

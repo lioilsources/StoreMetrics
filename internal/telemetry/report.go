@@ -274,6 +274,25 @@ SELECT a.app AS appka,
   coalesce(sum(month_first) FILTER (WHERE day >= b.this_month), 0) AS "MAU tento měsíc zatím"
 FROM a, b GROUP BY a.app ORDER BY 3 DESC, 1`
 
+// RetentionSQL: weekly install cohorts of the last 12 finished weeks. $1 = today (UTC date). Counts of
+// devices back on day 1, 7 and 30; percent only when the cohort has at least smallBase installs.
+var RetentionSQL = fmt.Sprintf(`WITH c AS (
+  SELECT app, install_week, day_index, sum(n) AS n FROM telemetry.cohorts_daily
+  WHERE install_week >= date_trunc('week', $1::date)::date - 84 AND install_week < date_trunc('week', $1::date)::date
+  GROUP BY 1, 2, 3
+), w AS (
+  SELECT app, install_week,
+    coalesce(sum(n) FILTER (WHERE day_index = 0), 0) AS n0,
+    coalesce(sum(n) FILTER (WHERE day_index = 1), 0) AS d1,
+    coalesce(sum(n) FILTER (WHERE day_index = 7), 0) AS d7,
+    coalesce(sum(n) FILTER (WHERE day_index = 30), 0) AS d30
+  FROM c GROUP BY 1, 2
+)
+SELECT app AS appka, install_week::text AS "kohorta (pondělí)", n0 AS "instalací", d1 AS "D1", d7 AS "D7", d30 AS "D30",
+  CASE WHEN n0 >= %[1]d THEN round(100.0 * d7 / n0, 1) END AS "D7 %%",
+  CASE WHEN n0 >= %[1]d THEN round(100.0 * d30 / n0, 1) END AS "D30 %%"
+FROM w ORDER BY 1, 2 DESC`, smallBase)
+
 // Pulse writes DAU, WAU and MAU of every app that sends the pulse flags (LIVEOPS §6.2).
 func Pulse(ctx context.Context, q Querier, w io.Writer, now time.Time) error {
 	u := now.UTC()
@@ -283,6 +302,13 @@ func Pulse(ctx context.Context, q Querier, w io.Writer, now time.Time) error {
 	cols, rows, err := q.Query(ctx, PulseSQL, today)
 	if err != nil {
 		return fmt.Errorf("pulse: %w", err)
+	}
+	Markdown(w, cols, rows)
+	fmt.Fprintf(w, "\n## Retence po týdenních kohortách\n\nZ app_open s kohortou (ol1n_telemetry 0.3.0). Mladé kohorty mají D7 a D30 "+
+		"ještě neúplné. Procenta až od %d instalací v kohortě.\n\n", smallBase)
+	cols, rows, err = q.Query(ctx, RetentionSQL, today)
+	if err != nil {
+		return fmt.Errorf("retention: %w", err)
 	}
 	Markdown(w, cols, rows)
 	return nil

@@ -114,10 +114,13 @@ func TestParseSince(t *testing.T) {
 	}
 }
 
-type pulseQuerier struct{ args []any }
+type pulseQuerier struct{ args [][]any }
 
 func (p *pulseQuerier) Query(_ context.Context, sql string, args ...any) ([]string, [][]any, error) {
-	p.args = args
+	p.args = append(p.args, args)
+	if strings.Contains(sql, "cohorts_daily") {
+		return []string{"appka", "kohorta (pondělí)", "instalací"}, [][]any{{"kirian", "2026-11-02", int64(9)}}, nil
+	}
 	return []string{"appka", "DAU včera"}, [][]any{{"papanek", int64(12)}}, nil
 }
 
@@ -130,10 +133,15 @@ func TestPulse(t *testing.T) {
 	if err := Pulse(context.Background(), q, &out, testNow); err != nil {
 		t.Fatal(err)
 	}
-	if len(q.args) != 1 || q.args[0] != time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC) {
-		t.Errorf("args = %v, want [2026-11-14]", q.args)
+	day := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
+	if len(q.args) != 2 || len(q.args[0]) != 1 || q.args[0][0] != day || len(q.args[1]) != 1 || q.args[1][0] != day {
+		t.Errorf("args = %v, want [[2026-11-14] [2026-11-14]]", q.args)
 	}
-	if md := out.String(); !strings.Contains(md, "# Pulse k 2026-11-14") || !strings.Contains(md, "| papanek | 12 |") {
+	if !strings.Contains(RetentionSQL, "n0 >= 100") || strings.Contains(RetentionSQL, "%!") {
+		t.Errorf("retention SQL:\n%s", RetentionSQL)
+	}
+	if md := out.String(); !strings.Contains(md, "# Pulse k 2026-11-14") || !strings.Contains(md, "| papanek | 12 |") ||
+		!strings.Contains(md, "| kirian | 2026-11-02 | 9 |") {
 		t.Errorf("pulse output:\n%s", md)
 	}
 }
