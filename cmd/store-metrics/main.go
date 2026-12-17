@@ -57,7 +57,7 @@ func main() {
 	}
 	cfgPath := flag.String("config", env("APPS_CONFIG", "apps.yaml"), "apps.yaml")
 	days := flag.Int("apple-days", 45, "how many past days of Apple Sales to make sure are loaded")
-	only := flag.String("only", "", "apple | google | web | ratings (default all)")
+	only := flag.String("only", "", "apple | google | web | ratings | search (default all)")
 	reload := flag.Bool("reload", false, "reload days and months already loaded (after adding apps to apps.yaml); Apple reuses raw TSVs")
 	flag.Parse()
 	log.SetFlags(0)
@@ -109,6 +109,11 @@ func main() {
 	if (*only == "" || *only == "web") && os.Getenv("CF_API_TOKEN") != "" {
 		if err := runWeb(ctx, d); err != nil {
 			failed = append(failed, "web: "+err.Error())
+		}
+	}
+	if (*only == "" || *only == "search") && (os.Getenv("GSC_SITES") != "" || os.Getenv("BING_SITES") != "") {
+		if err := runSearch(ctx, d); err != nil {
+			failed = append(failed, "search: "+err.Error())
 		}
 	}
 	if p := os.Getenv("EXPORT_CSV"); p != "" {
