@@ -63,6 +63,19 @@ cd ~/deploy/store-metrics && set -a && . ./.env && set +a && ./bin/store-metrics
 journalctl --user -u store-metrics -n 50
 ```
 
+## Konektor
+
+`metrics-mcp` je MCP server jen pro čtení (Streamable HTTP, bez stavu) nad stejnou databází. Je to konektor, přes který dashboard App Metrics na claude.ai načítá data živě, takže se nic nenahrává ručně. Nástroje: `metrics_daily` (`store` apple | google | web, `since` YYYY-MM-DD nebo počet dní, výchozí 180) vrací řádky `metrics_daily` se stejnými sloupci jako CSV export; `collector_status` vrací po storech poslední úspěšný běh, poslední den v datech a chyby za 48 h. Klient neposílá SQL, server spouští pevné dotazy v transakci jen pro čtení.
+
+Běží jako služba `mcp` (profil `telemetry`) za stejným tunelem a Caddy, ale jen na hostname `MCP_HOST` z `.env`; bez něj je cesta zavřená. Přihlášení dělá Cloudflare Access (aplikace typu MCP server s OAuth), server sám žádné nemá. Proto se hostname do tunelu přidává až po Access aplikaci.
+
+Zprovoznění:
+
+1. `MCP_HOST=<hostname>` do `.env`, `make deploy`.
+2. Cloudflare Zero Trust → Access → Applications: MCP server na `https://<hostname>/mcp`, politika jen pro vlastní účet.
+3. Tunel `store-metrics-telemetry` → Public hostname `<hostname>` → `http://caddy:80`.
+4. claude.ai → Nastavení → Konektory → Přidat vlastní konektor: `https://<hostname>/mcp`.
+
 ## Měření
 
 Appky posílají anonymní události (protokol v1) na vlastní adresu. Cesta:
