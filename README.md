@@ -43,10 +43,12 @@ Weby (`store` = `web`, `app_id` = doména, např. `olin.now`, `ol1n.com`) se na�
 
 | Vyhledávač | Zdroj | Tabulka | Poznámka |
 |---|---|---|---|
-| Google | Search Console `searchAnalytics.query` | `search_daily` | `kind` total (den), page (den × stránka × země × zařízení), query (navíc dotaz; Google v něm vynechává anonymizované dotazy, součet je proto nižší než total). Každý běh přepíše posledních `GSC_DAYS` dní (výchozí 10, data mají zpoždění 2–3 dny), první běh webu načte 480 dní. Země je ISO alpha-3 malými písmeny (`cze`). |
+| Google | Search Console `searchAnalytics.query` | `search_daily` | `kind` total (den), page (den × stránka), country (den × země), device (den × zařízení) a query (den × dotaz × stránka × země × zařízení; Google v něm vynechává anonymizované dotazy, součet je proto nižší než total). Každý běh přepíše posledních `GSC_DAYS` dní (výchozí 10, data mají zpoždění 2–3 dny), první běh webu načte 480 dní. Země je ISO alpha-3 malými písmeny (`cze`). |
 | Google | Search Console URL Inspection | `search_urls`, `search_index` | API nemá souhrnný přehled indexace (Page indexing). Proto se denně zkontroluje `GSC_INSPECT_PER_DAY` URL ze sitemapy (výchozí 200, limit Googlu je 2000 na web a den), nejdřív nezkontrolované, pak nejstarší. `search_index` je denní souhrn posledního výsledku všech URL podle stavu („Submitted and indexed“, „Crawled - currently not indexed“, `not_inspected`…). Sitemap: `https://<doména>/sitemap.xml`, jinou nastaví `SEARCH_SITEMAP_<WEB>` (např. `SEARCH_SITEMAP_OLIN_NOW`). |
 | Bing | Webmaster API (JSON): `GetRankAndTrafficStats`, `GetPageStats`, `GetQueryStats` | `search_daily` | total po dnech, page a query v týdenních blocích (`date` = den bloku podle Bingu). Bing vrací celou svou historii (cca 6 měsíců), přepisuje se celý vrácený rozsah. |
 | Bing | `GetCrawlStats` | `search_index` | čítače posledního dne: `in_index`, `crawled_pages`, `crawl_errors`, `blocked_by_robots_txt`… |
+
+Stránky, země a zařízení se stahují každé zvlášť: když se u malého webu spojí stránka se zemí, Google většinu řádků bez upozornění vynechá (olin.now: ze 210 zobrazení zbylo 36). Přes různé `kind` se nesčítá. Součet page může být vyšší než total, protože hledání, které ukáže dvě naše stránky, se počítá u obou.
 
 `position` je průměrná pozice (1 = nahoře). Při sčítání váž zobrazeními, CTR = kliky / zobrazení. Běh: `store-metrics -only search`. Načítá se jen to, co je v `.env` nastavené:
 
@@ -81,7 +83,7 @@ journalctl --user -u store-metrics -n 50
 
 ## Konektor
 
-`metrics-mcp` je MCP server jen pro čtení (Streamable HTTP, bez stavu) nad stejnou databází. Je to konektor, přes který dashboard App Metrics na claude.ai načítá data živě, takže se nic nenahrává ručně. Nástroje: `metrics_daily` (`store` apple | google | web, `since` YYYY-MM-DD nebo počet dní, výchozí 180) vrací řádky `metrics_daily` se stejnými sloupci jako CSV export; `collector_status` vrací po storech poslední úspěšný běh, poslední den v datech a chyby za 48 h (vyhledávače jako `search_google` a `search_bing`); `search_daily` (`engine`, `site`, `kind` total | page | query, `since`, výchozí 90 dní) vrací kliky, zobrazení a pozice z vyhledávačů; `search_index` (`engine`, `site`, `since`, výchozí 30 dní) vrací denní stav indexace. Klient neposílá SQL, server spouští pevné dotazy v transakci jen pro čtení.
+`metrics-mcp` je MCP server jen pro čtení (Streamable HTTP, bez stavu) nad stejnou databází. Je to konektor, přes který dashboard App Metrics na claude.ai načítá data živě, takže se nic nenahrává ručně. Nástroje: `metrics_daily` (`store` apple | google | web, `since` YYYY-MM-DD nebo počet dní, výchozí 180) vrací řádky `metrics_daily` se stejnými sloupci jako CSV export; `collector_status` vrací po storech poslední úspěšný běh, poslední den v datech a chyby za 48 h (vyhledávače jako `search_google` a `search_bing`); `search_daily` (`engine`, `site`, `kind` total | page | country | device | query, `since`, výchozí 90 dní) vrací kliky, zobrazení a pozice z vyhledávačů; `search_index` (`engine`, `site`, `since`, výchozí 30 dní) vrací denní stav indexace. Klient neposílá SQL, server spouští pevné dotazy v transakci jen pro čtení.
 
 Běží jako služba `mcp` (profil `telemetry`) za stejným tunelem a Caddy, ale jen na hostname `MCP_HOST` z `.env`; bez něj je cesta zavřená. Přihlášení dělá Cloudflare Access (aplikace typu MCP server s OAuth), server sám žádné nemá. Proto se hostname do tunelu přidává až po Access aplikaci.
 

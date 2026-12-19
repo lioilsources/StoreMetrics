@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -170,6 +171,8 @@ FROM collector_runs r GROUP BY store ORDER BY store`)
 	}
 	return out, rows.Err()
 }
+
+var searchKinds = []string{"total", "page", "country", "device", "query"}
 
 var searchCols = []string{"date", "engine", "site", "kind", "query", "page", "country", "device", "clicks", "impressions", "position"}
 
@@ -326,7 +329,9 @@ var tools = []toolDef{
 		Title: "Search engine clicks and impressions",
 		Description: "Rows of search_daily for our websites from Google Search Console and Bing Webmaster Tools: clicks, impressions, " +
 			"position (average, 1 = top; weight by impressions when aggregating; CTR = clicks / impressions). " +
-			"kind total: one row per day and site (all queries). kind page: per day, page, country, device. kind query: per day, query, page, " +
+			"kind total: one row per day and site (all queries). kind page: per day and page (may sum higher than total, a search " +
+			"showing two pages counts for both). kind country and kind device: per day and country or device, Google only. Never sum across kinds. " +
+			"kind query: per day, query, page, " +
 			"country, device; Google leaves out anonymized queries here, so it sums lower than total. Bing page and query rows are weekly buckets. " +
 			"Google country is ISO 3166 alpha-3 lowercase (cze). Data arrives with a 2–3 day delay.",
 		InputSchema: map[string]any{
@@ -334,7 +339,7 @@ var tools = []toolDef{
 			"properties": map[string]any{
 				"engine": map[string]any{"type": "string", "enum": []string{"google", "bing"}, "description": "Only this engine; both when left out."},
 				"site":   map[string]any{"type": "string", "description": "Website, e.g. olin.now; all sites when left out."},
-				"kind":   map[string]any{"type": "string", "enum": []string{"total", "page", "query"}, "description": "Default total."},
+				"kind":   map[string]any{"type": "string", "enum": searchKinds, "description": "Default total."},
 				"since":  map[string]any{"type": "string", "description": "First date, YYYY-MM-DD, or a number of days back such as 28. Default 90 days."},
 			},
 			"additionalProperties": false,
@@ -437,8 +442,8 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 		if kind == "" {
 			kind = "total"
 		}
-		if kind != "total" && kind != "page" && kind != "query" {
-			return toolError("kind must be total, page or query"), nil
+		if !slices.Contains(searchKinds, kind) {
+			return toolError("kind must be one of " + strings.Join(searchKinds, ", ")), nil
 		}
 		rows, err = s.q.SearchDaily(ctx, engine, site, kind, since)
 	default:

@@ -105,3 +105,19 @@ func TestParseCrawl(t *testing.T) {
 		t.Fatal("empty should fail")
 	}
 }
+
+// Combining page with country makes Google drop rows of small sites, so each breakdown has its own request.
+func TestGSCKinds(t *testing.T) {
+	for _, k := range GSCKinds {
+		dims := gscDims[k]
+		if len(dims) == 0 || dims[0] != "date" {
+			t.Fatalf("%s: %v", k, dims)
+		}
+		if k != "query" && len(dims) > 2 {
+			t.Fatalf("%s combines dimensions: %v", k, dims)
+		}
+	}
+	if len(GSCKinds) != len(gscDims) {
+		t.Fatal("GSCKinds and gscDims differ")
+	}
+}

@@ -72,15 +72,17 @@ CREATE TABLE IF NOT EXISTS reviews (
 CREATE INDEX IF NOT EXISTS reviews_app_at ON reviews (app_id, at);
 
 -- Search engines (Google Search Console, Bing Webmaster). site = app id of the website from CF_SITES (olin.now).
--- kind: total (per day, all queries incl. anonymized), page (day x page x country x device, incl. anonymized
--- queries), query (day x query x page x country x device; Google drops anonymized queries here, so it sums lower).
+-- kind: total (per day), page (day x page), country (day x country), device (day x device), all incl. anonymized
+-- queries, and query (day x query x page x country x device; Google drops anonymized queries here, so it sums lower).
+-- page may sum higher than total: one search showing two of our pages counts once in total, once per page here.
+-- Never sum across kinds. Bing has total, page and query only.
 -- Bing query/page rows are weekly buckets: date = bucket date as Bing reports it. position = average position
 -- (1 = top), weight by impressions when aggregating.
 CREATE TABLE IF NOT EXISTS search_daily (
   date         date          NOT NULL,
   engine       text          NOT NULL,             -- google | bing
   site         text          NOT NULL,
-  kind         text          NOT NULL,             -- total | page | query
+  kind         text          NOT NULL,             -- total | page | country | device | query
   query        text          NOT NULL DEFAULT '',
   page         text          NOT NULL DEFAULT '',
   country      text          NOT NULL DEFAULT '',  -- Google: ISO 3166 alpha-3 lowercase as GSC returns it
