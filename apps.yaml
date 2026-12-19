@@ -88,12 +88,14 @@ apps:
     name: Papánek
     apple_skus: [ol1npapanek, com.ol1n.papanek]
     play_package: com.ol1n.papanek
+    apple_id: 6831058908
     tier: A
     core_action: recipe_cooked
   - id: behanek
     name: Běhánek
     apple_skus: [ol1nbehanekcom, com.ol1n.behanek]
     play_package: com.ol1n.behanek
+    apple_id: 6831092922
     tier: C
     core_action: run_completed
   - id: immunorun
@@ -105,6 +107,7 @@ apps:
     name: HandWrittenStickers
     apple_skus: [ol1nhandwrittenstickers, com.ol1n.handwrittenStickers]
     play_package: com.ol1n.handwrittenStickers
+    apple_id: 6821559824
     tier: B
     core_action: sticker_exported
   - id: alienmatch
