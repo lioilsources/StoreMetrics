@@ -64,7 +64,7 @@ func runGSC(ctx context.Context, d *db.DB) error {
 			n = gscBackfillDays
 		}
 		from := today.AddDate(0, 0, -n)
-		for _, kind := range []string{"total", "page", "query"} {
+		for _, kind := range search.GSCKinds {
 			rows, err := g.Analytics(s.Property, kind, from, to)
 			if err == nil {
 				err = d.ReplaceSearch(ctx, "google", s.App, kind, from, to, rows)

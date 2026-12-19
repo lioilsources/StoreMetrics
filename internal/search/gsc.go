@@ -45,16 +45,22 @@ func (g *GSC) post(u string, body any) ([]byte, error) {
 	return out, nil
 }
 
-// Dimensions per kind (date always first).
+// GSCKinds are the kinds loaded from Search Console, in load order.
+var GSCKinds = []string{"total", "page", "country", "device", "query"}
+
+// Dimensions per kind (date always first). Page, country and device are read separately: for a small site
+// Google silently drops most rows once page is combined with country (olin.now, 2026-12: 36 of 210 impressions left).
 var gscDims = map[string][]string{
-	"total": {"date"},
-	"page":  {"date", "page", "country", "device"},
-	"query": {"date", "query", "page", "country", "device"},
+	"total":   {"date"},
+	"page":    {"date", "page"},
+	"country": {"date", "country"},
+	"device":  {"date", "device"},
+	"query":   {"date", "query", "page", "country", "device"},
 }
 
 const gscPageSize = 25000
 
-// Analytics returns rows of kind ("total", "page" or "query") between from and to (inclusive), all pages.
+// Analytics returns rows of one of GSCKinds between from and to (inclusive), all pages.
 // dataState "all" includes the fresh, not yet final days; the collector re-reads the last days every run.
 func (g *GSC) Analytics(property, kind string, from, to time.Time) ([]db.SearchRow, error) {
 	dims, ok := gscDims[kind]
