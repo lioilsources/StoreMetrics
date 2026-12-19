@@ -67,6 +67,7 @@ apps:
     name: Kačeny
     apple_skus: [com.ol1n.kaceny]
     play_package: com.ol1n.kaceny
+    apple_id: 6831980269
     game: true
     tier: B
     core_action: round_finished
@@ -102,6 +103,7 @@ apps:
     name: ImmunoRun
     apple_skus: [ol1nbiodefenserogue, com.ol1n.bioDefenseRogue]
     play_package: com.ol1n.bioDefenseRogue
+    apple_id: 6825362919
     game: true
   - id: handwrittenstickers
     name: HandWrittenStickers
@@ -113,15 +115,19 @@ apps:
   - id: alienmatch
     name: AlienMatch
     apple_skus: [ol1nalienmatch, com.ol1n.alienmatch]
+    apple_id: 6833257662
   - id: restyler
     name: Restyler
     apple_skus: [ol1nrestyler, com.ol1n.restyler]
+    apple_id: 6829877685
   - id: tlumocnik
     name: Tlumočník
     apple_skus: [ol1ntlumocnik, com.ol1n.tlumocnik]
+    apple_id: 6829365192
   - id: djfy
     name: DJfy
     apple_skus: [ol1ndjfy, com.ol1n.djfy]
+    apple_id: 6786616582
   - id: archion
     name: Archion
     apple_skus: [ol1norbitron, com.ol1n.orbitronTactics]
@@ -132,10 +138,12 @@ apps:
     name: Astro
     apple_skus: [ol1nastro, com.ol1n.astro]
     play_package: com.ol1n.astro
+    apple_id: 6837204477
   - id: chemomat
     name: ChemoMat
     apple_skus: [ol1nchemomat, com.ol1n.chemomat]
     play_package: com.ol1n.chemomat
+    apple_id: 6841283054
     game: true
     kids: true
   - id: doodlebugs
@@ -148,26 +156,31 @@ apps:
     name: Koťátka
     apple_skus: [ol1nkittens, com.ol1n.kittens]
     play_package: com.ol1n.kittens
+    apple_id: 6841283802
   - id: megajob
     name: MegaJob
     apple_skus: [ol1nmegajob, com.ol1n.megajob]
     play_package: com.ol1n.megajob
+    apple_id: 6841290543
   - id: mutant
     name: Mutanti
     apple_skus: [ol1nmutant, com.ol1n.mutant]
     play_package: com.ol1n.mutant
+    apple_id: 6841283545
     game: true
     kids: true
   - id: naproti
     name: Naproti
     apple_skus: [ol1nnaproti, com.ol1n.naproti]
     play_package: com.ol1n.naproti
+    apple_id: 6841283987
     game: true
     kids: true
   - id: pravdomer
     name: Pravdoměr
     apple_skus: [ol1npravdomer, com.ol1n.pravdomer]
     play_package: com.ol1n.pravdomer
+    apple_id: 6835690010
   - id: princesschess
     name: Princess Chess
     apple_skus: [princesschess, com.ol1n.princesschess]
@@ -179,11 +192,14 @@ apps:
     name: RymoMat
     apple_skus: [rymomat, com.ol1n.rymomat]
     play_package: com.ol1n.rymomat
+    apple_id: 6838902013
   - id: skatepark
     name: "Skatepark: Chřestýš"
     apple_skus: [ol1nchrestysskatepark, com.ol1n.chrestysSkatepark]
     play_package: com.ol1n.chrestysSkatepark
+    apple_id: 6826153199
   - id: terrareality
     name: TerraReality
     apple_skus: [ol1nterrareality, com.ol1n.terrareality]
     play_package: com.ol1n.terrareality
+    apple_id: 6841292609
