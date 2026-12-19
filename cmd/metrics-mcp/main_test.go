@@ -15,6 +15,18 @@ import (
 type fakeQ struct {
 	store string
 	since time.Time
+	// last search call
+	engine, site, kind string
+}
+
+func (f *fakeQ) SearchDaily(_ context.Context, engine, site, kind string, since time.Time) ([]map[string]any, error) {
+	f.engine, f.site, f.kind, f.since = engine, site, kind, since
+	return []map[string]any{{"date": "2026-11-27", "engine": "google", "site": "olin.now", "clicks": int32(3)}}, nil
+}
+
+func (f *fakeQ) SearchIndex(_ context.Context, engine, site string, since time.Time) ([]map[string]any, error) {
+	f.engine, f.site, f.kind, f.since = engine, site, "index", since
+	return []map[string]any{{"state": "Submitted and indexed", "pages": int32(40)}}, nil
 }
 
 func (f *fakeQ) MetricsDaily(_ context.Context, store string, since time.Time) ([]map[string]any, error) {
@@ -55,7 +67,7 @@ func TestInitializeAndList(t *testing.T) {
 		t.Fatalf("notification: %d", code)
 	}
 	_, out = post(t, h, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 2 {
+	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 4 {
 		t.Fatalf("tools: %d", n)
 	}
 }
@@ -111,5 +123,31 @@ func TestMethods(t *testing.T) {
 	_, out := post(t, h, `{"jsonrpc":"2.0","id":5,"method":"nope"}`)
 	if out["error"] == nil {
 		t.Fatal("want method error")
+	}
+}
+
+func TestSearchTools(t *testing.T) {
+	q := &fakeQ{}
+	h := newTestServer(q).handler()
+	_, out := post(t, h, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_daily","arguments":{"engine":"google","site":"olin.now"}}}`)
+	res := out["result"].(map[string]any)
+	if res["isError"] == true || q.kind != "total" || q.engine != "google" || q.site != "olin.now" || q.since.Format("2006-01-02") != "2026-08-30" {
+		t.Fatalf("%v %+v", res, q)
+	}
+	_, out = post(t, h, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_daily","arguments":{"kind":"query","since":"2026-11-01"}}}`)
+	if q.kind != "query" || q.since.Format("2006-01-02") != "2026-11-01" {
+		t.Fatalf("%+v", q)
+	}
+	_, out = post(t, h, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_daily","arguments":{"kind":"words"}}}`)
+	if out["result"].(map[string]any)["isError"] != true {
+		t.Fatal("bad kind should be a tool error")
+	}
+	_, out = post(t, h, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_daily","arguments":{"engine":"seznam"}}}`)
+	if out["result"].(map[string]any)["isError"] != true {
+		t.Fatal("bad engine should be a tool error")
+	}
+	_, out = post(t, h, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_index","arguments":{}}}`)
+	if out["result"].(map[string]any)["isError"] == true || q.kind != "index" || q.since.Format("2006-01-02") != "2026-10-29" {
+		t.Fatalf("%v %+v", out, q)
 	}
 }

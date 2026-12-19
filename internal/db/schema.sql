@@ -70,3 +70,48 @@ CREATE TABLE IF NOT EXISTS reviews (
   PRIMARY KEY (store, review_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_app_at ON reviews (app_id, at);
+
+-- Search engines (Google Search Console, Bing Webmaster). site = app id of the website from CF_SITES (olin.now).
+-- kind: total (per day, all queries incl. anonymized), page (day x page x country x device, incl. anonymized
+-- queries), query (day x query x page x country x device; Google drops anonymized queries here, so it sums lower).
+-- Bing query/page rows are weekly buckets: date = bucket date as Bing reports it. position = average position
+-- (1 = top), weight by impressions when aggregating.
+CREATE TABLE IF NOT EXISTS search_daily (
+  date         date          NOT NULL,
+  engine       text          NOT NULL,             -- google | bing
+  site         text          NOT NULL,
+  kind         text          NOT NULL,             -- total | page | query
+  query        text          NOT NULL DEFAULT '',
+  page         text          NOT NULL DEFAULT '',
+  country      text          NOT NULL DEFAULT '',  -- Google: ISO 3166 alpha-3 lowercase as GSC returns it
+  device       text          NOT NULL DEFAULT '',  -- DESKTOP | MOBILE | TABLET
+  clicks       integer       NOT NULL DEFAULT 0,
+  impressions  integer       NOT NULL DEFAULT 0,
+  position     numeric(8,2),
+  PRIMARY KEY (date, engine, site, kind, query, page, country, device)
+);
+CREATE INDEX IF NOT EXISTS search_daily_site_date ON search_daily (site, engine, kind, date);
+
+-- Index coverage snapshot per day: state = coverage state (Google URL Inspection, latest result per URL) or
+-- a Bing crawl counter (in_index, crawled, crawl_errors, blocked_by_robots).
+CREATE TABLE IF NOT EXISTS search_index (
+  date    date    NOT NULL,
+  engine  text    NOT NULL,
+  site    text    NOT NULL,
+  state   text    NOT NULL,
+  pages   integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (date, engine, site, state)
+);
+
+-- Latest Google URL Inspection result per sitemap URL (rotated, a daily budget of inspections per site).
+CREATE TABLE IF NOT EXISTS search_urls (
+  engine          text        NOT NULL,
+  site            text        NOT NULL,
+  url             text        NOT NULL,
+  verdict         text        NOT NULL DEFAULT '',  -- PASS | NEUTRAL | FAIL | '' (not inspected yet)
+  coverage_state  text        NOT NULL DEFAULT '',  -- e.g. "Submitted and indexed", "Crawled - currently not indexed"
+  last_crawl      timestamptz,
+  inspected_at    timestamptz,
+  in_sitemap      boolean     NOT NULL DEFAULT true,
+  PRIMARY KEY (engine, site, url)
+);

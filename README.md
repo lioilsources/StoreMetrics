@@ -39,6 +39,22 @@ Recenze se ukládají bez jména a ID autora; nová verze textu nebo odpověď p
 
 Weby (`store` = `web`, `app_id` = doména, např. `olin.now`, `ol1n.com`) se načítají, jen když je v `.env` `CF_API_TOKEN` (token jen pro čtení: Zone → Analytics → Read pro každou zónu a Account → Account Analytics → Read) a `CF_SITES` (`app:zone_id[:site_tag]`, odděleno čárkou); `visits` navíc potřebuje `CF_ACCOUNT_ID` a site tag zapnutého Web Analytics. Každý běh přepíše posledních 30 dní. Zóna ol1n.com zahrnuje i subdomény služeb za tunelem (llm, comfyui, status), její požadavky tedy nejsou jen web.
 
+### Vyhledávače
+
+| Vyhledávač | Zdroj | Tabulka | Poznámka |
+|---|---|---|---|
+| Google | Search Console `searchAnalytics.query` | `search_daily` | `kind` total (den), page (den × stránka × země × zařízení), query (navíc dotaz; Google v něm vynechává anonymizované dotazy, součet je proto nižší než total). Každý běh přepíše posledních `GSC_DAYS` dní (výchozí 10, data mají zpoždění 2–3 dny), první běh webu načte 480 dní. Země je ISO alpha-3 malými písmeny (`cze`). |
+| Google | Search Console URL Inspection | `search_urls`, `search_index` | API nemá souhrnný přehled indexace (Page indexing). Proto se denně zkontroluje `GSC_INSPECT_PER_DAY` URL ze sitemapy (výchozí 200, limit Googlu je 2000 na web a den), nejdřív nezkontrolované, pak nejstarší. `search_index` je denní souhrn posledního výsledku všech URL podle stavu („Submitted and indexed“, „Crawled - currently not indexed“, `not_inspected`…). Sitemap: `https://<doména>/sitemap.xml`, jinou nastaví `SEARCH_SITEMAP_<WEB>` (např. `SEARCH_SITEMAP_OLIN_NOW`). |
+| Bing | Webmaster API (JSON): `GetRankAndTrafficStats`, `GetPageStats`, `GetQueryStats` | `search_daily` | total po dnech, page a query v týdenních blocích (`date` = den bloku podle Bingu). Bing vrací celou svou historii (cca 6 měsíců), přepisuje se celý vrácený rozsah. |
+| Bing | `GetCrawlStats` | `search_index` | čítače posledního dne: `in_index`, `crawled_pages`, `crawl_errors`, `blocked_by_robots_txt`… |
+
+`position` je průměrná pozice (1 = nahoře). Při sčítání váž zobrazeními, CTR = kliky / zobrazení. Běh: `store-metrics -only search`. Načítá se jen to, co je v `.env` nastavené:
+
+- `GSC_SITES=olin.now=sc-domain:olin.now,ol1n.com=sc-domain:ol1n.com` (web = vlastnictví v Search Console). Servisní účet z `GOOGLE_SA_JSON` (nebo `GSC_SA_JSON`) musí být v Search Console přidaný jako uživatel daného vlastnictví (stačí omezená oprávnění).
+- `BING_SITES=olin.now=https://olin.now/` a `BING_API_KEY` (Bing Webmaster Tools → Settings → API Access). Microsoft 31. 8. 2026 vypnul varianty SOAP a POX, sběr používá JSON. Kdyby přestal fungovat i ten, běh zapíše chybu do `collector_runs` (`search_bing`) a ostatní zdroje pokračují.
+
+Seznam Webmaster API má, jenže dokumentace je jen uvnitř přihlášeného nástroje a podle veřejné nápovědy vrací jen procházení a indexaci (stránky v indexu, chyby), ne dotazy ani kliky. Zatím se nenačítá.
+
 `downloads` se nesčítá přes různé `kind` (u Play znamená jednou instalace, jednou akvizici z listingu).
 
 Které appky se načítají, určuje `apps.yaml` (Apple SKU a Play package name). Identifikátory můžou být uvedené i u appky, která ještě není v obchodě: neznámé SKU nebo balíček prostě nic nenačtou. Id slouží i pro klíče měření.
@@ -59,13 +75,13 @@ Když už běží služby měření, `make deploy` je po nahrání restartuje (`
 ## Ruční běh na serveru
 
 ```
-cd ~/deploy/store-metrics && set -a && . ./.env && set +a && ./bin/store-metrics [-only apple|google|web]
+cd ~/deploy/store-metrics && set -a && . ./.env && set +a && ./bin/store-metrics [-only apple|google|web|ratings|search]
 journalctl --user -u store-metrics -n 50
 ```
 
 ## Konektor
 
-`metrics-mcp` je MCP server jen pro čtení (Streamable HTTP, bez stavu) nad stejnou databází. Je to konektor, přes který dashboard App Metrics na claude.ai načítá data živě, takže se nic nenahrává ručně. Nástroje: `metrics_daily` (`store` apple | google | web, `since` YYYY-MM-DD nebo počet dní, výchozí 180) vrací řádky `metrics_daily` se stejnými sloupci jako CSV export; `collector_status` vrací po storech poslední úspěšný běh, poslední den v datech a chyby za 48 h. Klient neposílá SQL, server spouští pevné dotazy v transakci jen pro čtení.
+`metrics-mcp` je MCP server jen pro čtení (Streamable HTTP, bez stavu) nad stejnou databází. Je to konektor, přes který dashboard App Metrics na claude.ai načítá data živě, takže se nic nenahrává ručně. Nástroje: `metrics_daily` (`store` apple | google | web, `since` YYYY-MM-DD nebo počet dní, výchozí 180) vrací řádky `metrics_daily` se stejnými sloupci jako CSV export; `collector_status` vrací po storech poslední úspěšný běh, poslední den v datech a chyby za 48 h (vyhledávače jako `search_google` a `search_bing`); `search_daily` (`engine`, `site`, `kind` total | page | query, `since`, výchozí 90 dní) vrací kliky, zobrazení a pozice z vyhledávačů; `search_index` (`engine`, `site`, `since`, výchozí 30 dní) vrací denní stav indexace. Klient neposílá SQL, server spouští pevné dotazy v transakci jen pro čtení.
 
 Běží jako služba `mcp` (profil `telemetry`) za stejným tunelem a Caddy, ale jen na hostname `MCP_HOST` z `.env`; bez něj je cesta zavřená. Přihlášení dělá Cloudflare Access (aplikace typu MCP server s OAuth), server sám žádné nemá. Proto se hostname do tunelu přidává až po Access aplikaci.
 

@@ -27,6 +27,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -110,6 +111,8 @@ func healthcheck(addr string) int {
 type querier interface {
 	MetricsDaily(ctx context.Context, store string, since time.Time) ([]map[string]any, error)
 	CollectorStatus(ctx context.Context) ([]map[string]any, error)
+	SearchDaily(ctx context.Context, engine, site, kind string, since time.Time) ([]map[string]any, error)
+	SearchIndex(ctx context.Context, engine, site string, since time.Time) ([]map[string]any, error)
 }
 
 type pgQuerier struct{ pool *pgxpool.Pool }
@@ -147,7 +150,8 @@ FROM metrics_daily WHERE date >= $1 AND ($2 = '' OR store = $2) ORDER BY date, s
 func (p pgQuerier) CollectorStatus(ctx context.Context) ([]map[string]any, error) {
 	rows, err := p.pool.Query(ctx, `SELECT store,
   to_char(max(at) FILTER (WHERE ok) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_ok_run,
-  (SELECT max(date)::text FROM metrics_daily m WHERE m.store = r.store) AS last_day,
+  CASE WHEN store LIKE 'search\_%' THEN (SELECT max(date)::text FROM search_daily s WHERE 'search_' || s.engine = r.store)
+       ELSE (SELECT max(date)::text FROM metrics_daily m WHERE m.store = r.store) END AS last_day,
   count(*) FILTER (WHERE NOT ok AND at > now() - interval '2 days') AS failures_48h
 FROM collector_runs r GROUP BY store ORDER BY store`)
 	if err != nil {
@@ -163,6 +167,50 @@ FROM collector_runs r GROUP BY store ORDER BY store`)
 			return nil, err
 		}
 		out = append(out, map[string]any{"store": store, "last_ok_run": lastRun, "last_day": lastDay, "failures_48h": fails})
+	}
+	return out, rows.Err()
+}
+
+var searchCols = []string{"date", "engine", "site", "kind", "query", "page", "country", "device", "clicks", "impressions", "position"}
+
+func (p pgQuerier) SearchDaily(ctx context.Context, engine, site, kind string, since time.Time) ([]map[string]any, error) {
+	rows, err := p.pool.Query(ctx, `SELECT date::text, engine, site, kind, query, page, country, device, clicks, impressions, position::float8
+FROM search_daily WHERE date >= $1 AND kind = $2 AND ($3 = '' OR engine = $3) AND ($4 = '' OR site = $4)
+ORDER BY date, engine, site, impressions DESC`, since, kind, engine, site)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, searchCols)
+}
+
+var indexCols = []string{"date", "engine", "site", "state", "pages"}
+
+func (p pgQuerier) SearchIndex(ctx context.Context, engine, site string, since time.Time) ([]map[string]any, error) {
+	rows, err := p.pool.Query(ctx, `SELECT date::text, engine, site, state, pages FROM search_index
+WHERE date >= $1 AND ($2 = '' OR engine = $2) AND ($3 = '' OR site = $3) ORDER BY date, engine, site, pages DESC`, since, engine, site)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, indexCols)
+}
+
+// collect turns rows into maps keyed by cols; empty strings become null like in metrics_daily.
+func collect(rows pgx.Rows, cols []string) ([]map[string]any, error) {
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		vals, err := rows.Values()
+		if err != nil {
+			return nil, err
+		}
+		r := make(map[string]any, len(vals))
+		for i, v := range vals {
+			if s, ok := v.(string); ok && s == "" {
+				v = nil
+			}
+			r[cols[i]] = v
+		}
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }
@@ -269,8 +317,45 @@ var tools = []toolDef{
 	{
 		Name:        "collector_status",
 		Title:       "Collector freshness",
-		Description: "Per store: time of the collector's last successful run (UTC), the last date in the data, and failed runs in the last 48 hours.",
+		Description: "Per store: time of the collector's last successful run (UTC), the last date in the data, and failed runs in the last 48 hours. Search engines appear as search_google and search_bing.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+		Annotations: readOnly,
+	},
+	{
+		Name:  "search_daily",
+		Title: "Search engine clicks and impressions",
+		Description: "Rows of search_daily for our websites from Google Search Console and Bing Webmaster Tools: clicks, impressions, " +
+			"position (average, 1 = top; weight by impressions when aggregating; CTR = clicks / impressions). " +
+			"kind total: one row per day and site (all queries). kind page: per day, page, country, device. kind query: per day, query, page, " +
+			"country, device; Google leaves out anonymized queries here, so it sums lower than total. Bing page and query rows are weekly buckets. " +
+			"Google country is ISO 3166 alpha-3 lowercase (cze). Data arrives with a 2–3 day delay.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"engine": map[string]any{"type": "string", "enum": []string{"google", "bing"}, "description": "Only this engine; both when left out."},
+				"site":   map[string]any{"type": "string", "description": "Website, e.g. olin.now; all sites when left out."},
+				"kind":   map[string]any{"type": "string", "enum": []string{"total", "page", "query"}, "description": "Default total."},
+				"since":  map[string]any{"type": "string", "description": "First date, YYYY-MM-DD, or a number of days back such as 28. Default 90 days."},
+			},
+			"additionalProperties": false,
+		},
+		Annotations: readOnly,
+	},
+	{
+		Name:  "search_index",
+		Title: "Indexed pages",
+		Description: "Daily index snapshot per engine and site: pages per state. Google: latest URL Inspection result of each sitemap URL " +
+			"(states such as \"Submitted and indexed\", \"Crawled - currently not indexed\", not_inspected while the rotation catches up). " +
+			"Bing: crawl counters of its latest day (in_index, crawled_pages, crawl_errors, blocked_by_robots_txt, …).",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"engine": map[string]any{"type": "string", "enum": []string{"google", "bing"}, "description": "Only this engine; both when left out."},
+				"site":   map[string]any{"type": "string", "description": "Website, e.g. olin.now; all sites when left out."},
+				"since":  map[string]any{"type": "string", "description": "First date, YYYY-MM-DD, or a number of days back. Default 30 days."},
+			},
+			"additionalProperties": false,
+		},
 		Annotations: readOnly,
 	},
 }
@@ -326,6 +411,36 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 		rows, err = s.q.MetricsDaily(ctx, store, since)
 	case "collector_status":
 		rows, err = s.q.CollectorStatus(ctx)
+	case "search_daily", "search_index":
+		engine, _ := args["engine"].(string)
+		if engine != "" && engine != "google" && engine != "bing" {
+			return toolError("engine must be google or bing"), nil
+		}
+		site, _ := args["site"].(string)
+		def := 90
+		if name == "search_index" {
+			def = 30
+		}
+		v := args["since"]
+		if v == nil {
+			v = float64(def)
+		}
+		since, perr := parseSince(v, s.clock())
+		if perr != nil {
+			return toolError(perr.Error()), nil
+		}
+		if name == "search_index" {
+			rows, err = s.q.SearchIndex(ctx, engine, site, since)
+			break
+		}
+		kind, _ := args["kind"].(string)
+		if kind == "" {
+			kind = "total"
+		}
+		if kind != "total" && kind != "page" && kind != "query" {
+			return toolError("kind must be total, page or query"), nil
+		}
+		rows, err = s.q.SearchDaily(ctx, engine, site, kind, since)
 	default:
 		return nil, &rpcErr{-32602, "unknown tool: " + name}
 	}

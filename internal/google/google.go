@@ -89,6 +89,9 @@ const scopeGCS = "https://www.googleapis.com/auth/devstorage.read_only"
 
 func (c *Client) token() (string, error) { return c.tokenFor(scopeGCS) }
 
+// Token returns an access token of the service account for scope (other Google APIs, e.g. Search Console).
+func (c *Client) Token(scope string) (string, error) { return c.tokenFor(scope) }
+
 // tokenFor returns an access token for scope, cached per scope for the run.
 func (c *Client) tokenFor(scope string) (string, error) {
 	if t := c.toks[scope]; t != "" {
