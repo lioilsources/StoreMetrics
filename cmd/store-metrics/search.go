@@ -19,7 +19,8 @@ import (
 // gscBackfillDays is how far back the first run of a site reads (Search Console keeps 16 months).
 const gscBackfillDays = 480
 
-// runSearch loads Google Search Console and Bing Webmaster data of the sites in GSC_SITES and BING_SITES.
+// runSearch loads Google Search Console (GSC_SITES), Bing Webmaster (BING_SITES) and Seznam Webmaster
+// (SEZNAM_API_KEY) data.
 func runSearch(ctx context.Context, d *db.DB) error {
 	var errs []error
 	if os.Getenv("GSC_SITES") != "" {
@@ -30,6 +31,11 @@ func runSearch(ctx context.Context, d *db.DB) error {
 	if os.Getenv("BING_SITES") != "" {
 		if err := runBing(ctx, d); err != nil {
 			errs = append(errs, fmt.Errorf("bing: %w", err))
+		}
+	}
+	if os.Getenv("SEZNAM_API_KEY") != "" {
+		if err := runSeznam(ctx, d); err != nil {
+			errs = append(errs, fmt.Errorf("seznam: %w", err))
 		}
 	}
 	return errors.Join(errs...)
@@ -167,6 +173,57 @@ func runBing(ctx context.Context, d *db.DB) error {
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s crawl: %w", s.App, err))
 		}
+	}
+	return errors.Join(errs...)
+}
+
+// seznamBackfillDays is how far back the first run reads the documents history, seznamDays each later run.
+const (
+	seznamBackfillDays = 480
+	seznamDays         = 30
+)
+
+// runSeznam loads Seznam Webmaster of the one website SEZNAM_API_KEY belongs to.
+func runSeznam(ctx context.Context, d *db.DB) error {
+	site := env("SEZNAM_SITE", "olin.now")
+	s := &search.Seznam{Key: os.Getenv("SEZNAM_API_KEY"), HTTP: &http.Client{Timeout: 60 * time.Second}}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	var errs []error
+
+	n := seznamDays
+	if have, err := d.HaveIndexState(ctx, "seznam", site, "indexed"); err == nil && !have {
+		n = seznamBackfillDays
+	}
+	hist, err := s.History(today.AddDate(0, 0, -n), today)
+	for _, h := range hist {
+		if err != nil {
+			break
+		}
+		err = d.MergeIndex(ctx, h.Date, "seznam", site, h.Counts)
+	}
+	d.LogRun(ctx, "search_seznam", "history", nil, err == nil, site+errMsg(err), len(hist))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("history: %w", err))
+	} else {
+		log.Printf("search seznam %s history: %d days", site, len(hist))
+	}
+
+	// After the history, so today's error count is the current one.
+	rows := 0
+	docs, err := s.Documents()
+	if err == nil && docs != nil {
+		counts := docs.Counts()
+		rows = len(counts)
+		err = d.MergeIndex(ctx, today, "seznam", site, counts)
+		if err == nil && docs.Error != nil {
+			err = d.ReplaceURLSamples(ctx, "seznam", site, "FAIL", "error", docs.Error.URLs)
+		}
+	}
+	d.LogRun(ctx, "search_seznam", "documents", &today, err == nil, site+errMsg(err), rows)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("documents: %w", err))
+	} else {
+		log.Printf("search seznam %s documents: %d states", site, rows)
 	}
 	return errors.Join(errs...)
 }
