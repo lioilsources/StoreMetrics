@@ -111,7 +111,7 @@ func main() {
 			failed = append(failed, "web: "+err.Error())
 		}
 	}
-	if (*only == "" || *only == "search") {
+	if *only == "" || *only == "search" {
 		if err := runSearch(ctx, d); err != nil {
 			failed = append(failed, "search: "+err.Error())
 		}
