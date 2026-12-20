@@ -125,3 +125,38 @@ func (d *DB) HaveSearch(ctx context.Context, engine, site string) (bool, error) 
 	err := d.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM search_daily WHERE engine=$1 AND site=$2)`, engine, site).Scan(&ok)
 	return ok, err
 }
+
+// MergeIndex writes counts per state into the index snapshot of (date, engine, site) and keeps its other states.
+func (d *DB) MergeIndex(ctx context.Context, day time.Time, engine, site string, counts map[string]int) error {
+	b := &pgx.Batch{}
+	for state, n := range counts {
+		b.Queue(`INSERT INTO search_index (date,engine,site,state,pages) VALUES ($1,$2,$3,$4,$5)
+ON CONFLICT (date,engine,site,state) DO UPDATE SET pages=EXCLUDED.pages`, day, engine, site, state, n)
+	}
+	return d.Pool.SendBatch(ctx, b).Close()
+}
+
+// HaveIndexState reports whether search_index has any row of (engine, site, state).
+func (d *DB) HaveIndexState(ctx context.Context, engine, site, state string) (bool, error) {
+	var ok bool
+	err := d.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM search_index WHERE engine=$1 AND site=$2 AND state=$3)`, engine, site, state).Scan(&ok)
+	return ok, err
+}
+
+// ReplaceURLSamples replaces the search_urls rows of (engine, site) with sample URLs of one state. Only for
+// engines that return samples instead of a result per sitemap URL.
+func (d *DB) ReplaceURLSamples(ctx context.Context, engine, site, verdict, state string, urls []string) error {
+	tx, err := d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM search_urls WHERE engine=$1 AND site=$2`, engine, site); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO search_urls (engine,site,url,verdict,coverage_state,inspected_at,in_sitemap)
+SELECT $1,$2,u,$3,$4,now(),false FROM unnest($5::text[]) u ON CONFLICT DO NOTHING`, engine, site, verdict, state, urls); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

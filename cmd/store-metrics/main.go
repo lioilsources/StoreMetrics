@@ -111,7 +111,7 @@ func main() {
 			failed = append(failed, "web: "+err.Error())
 		}
 	}
-	if (*only == "" || *only == "search") && (os.Getenv("GSC_SITES") != "" || os.Getenv("BING_SITES") != "") {
+	if (*only == "" || *only == "search") {
 		if err := runSearch(ctx, d); err != nil {
 			failed = append(failed, "search: "+err.Error())
 		}

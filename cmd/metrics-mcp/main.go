@@ -114,6 +114,7 @@ type querier interface {
 	CollectorStatus(ctx context.Context) ([]map[string]any, error)
 	SearchDaily(ctx context.Context, engine, site, kind string, since time.Time) ([]map[string]any, error)
 	SearchIndex(ctx context.Context, engine, site string, since time.Time) ([]map[string]any, error)
+	SearchURLs(ctx context.Context, engine, site, state string, limit int) ([]map[string]any, error)
 }
 
 type pgQuerier struct{ pool *pgxpool.Pool }
@@ -151,7 +152,8 @@ FROM metrics_daily WHERE date >= $1 AND ($2 = '' OR store = $2) ORDER BY date, s
 func (p pgQuerier) CollectorStatus(ctx context.Context) ([]map[string]any, error) {
 	rows, err := p.pool.Query(ctx, `SELECT store,
   to_char(max(at) FILTER (WHERE ok) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_ok_run,
-  CASE WHEN store LIKE 'search\_%' THEN (SELECT max(date)::text FROM search_daily s WHERE 'search_' || s.engine = r.store)
+  CASE WHEN store = 'search_seznam' THEN (SELECT max(date)::text FROM search_index WHERE engine = 'seznam')
+       WHEN store LIKE 'search\_%' THEN (SELECT max(date)::text FROM search_daily s WHERE 'search_' || s.engine = r.store)
        ELSE (SELECT max(date)::text FROM metrics_daily m WHERE m.store = r.store) END AS last_day,
   count(*) FILTER (WHERE NOT ok AND at > now() - interval '2 days') AS failures_48h
 FROM collector_runs r GROUP BY store ORDER BY store`)
@@ -195,6 +197,20 @@ WHERE date >= $1 AND ($2 = '' OR engine = $2) AND ($3 = '' OR site = $3) ORDER B
 		return nil, err
 	}
 	return collect(rows, indexCols)
+}
+
+var urlCols = []string{"engine", "site", "url", "verdict", "state", "last_crawl", "checked_at"}
+
+func (p pgQuerier) SearchURLs(ctx context.Context, engine, site, state string, limit int) ([]map[string]any, error) {
+	rows, err := p.pool.Query(ctx, `SELECT engine, site, url, verdict, coalesce(nullif(coverage_state, ''), 'not_inspected'),
+  to_char(last_crawl AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), to_char(inspected_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+FROM search_urls WHERE (in_sitemap OR engine = 'seznam') AND ($1 = '' OR engine = $1) AND ($2 = '' OR site = $2)
+  AND ($3 = '' OR coalesce(nullif(coverage_state, ''), 'not_inspected') = $3)
+ORDER BY engine, site, url LIMIT $4`, engine, site, state, limit)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, urlCols)
 }
 
 // collect turns rows into maps keyed by cols; empty strings become null like in metrics_daily.
@@ -320,7 +336,7 @@ var tools = []toolDef{
 	{
 		Name:        "collector_status",
 		Title:       "Collector freshness",
-		Description: "Per store: time of the collector's last successful run (UTC), the last date in the data, and failed runs in the last 48 hours. Search engines appear as search_google and search_bing.",
+		Description: "Per store: time of the collector's last successful run (UTC), the last date in the data, and failed runs in the last 48 hours. Search engines appear as search_google, search_bing and search_seznam.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 		Annotations: readOnly,
 	},
@@ -351,13 +367,31 @@ var tools = []toolDef{
 		Title: "Indexed pages",
 		Description: "Daily index snapshot per engine and site: pages per state. Google: latest URL Inspection result of each sitemap URL " +
 			"(states such as \"Submitted and indexed\", \"Crawled - currently not indexed\", not_inspected while the rotation catches up). " +
-			"Bing: crawl counters of its latest day (in_index, crawled_pages, crawl_errors, blocked_by_robots_txt, …).",
+			"Bing: crawl counters of its latest day (in_index, crawled_pages, crawl_errors, blocked_by_robots_txt, …). " +
+			"Seznam: the collector's daily snapshot (content, redirect, index, error) and Seznam's own history (indexed, downloaded, redirected, error). Never sum states.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"engine": map[string]any{"type": "string", "enum": []string{"google", "bing"}, "description": "Only this engine; both when left out."},
+				"engine": map[string]any{"type": "string", "enum": []string{"google", "bing", "seznam"}, "description": "Only this engine; all when left out."},
 				"site":   map[string]any{"type": "string", "description": "Website, e.g. olin.now; all sites when left out."},
 				"since":  map[string]any{"type": "string", "description": "First date, YYYY-MM-DD, or a number of days back. Default 30 days."},
+			},
+			"additionalProperties": false,
+		},
+		Annotations: readOnly,
+	},
+	{
+		Name:  "search_urls",
+		Title: "Pages by index state",
+		Description: "Latest known state of single pages. Seznam: the sample of pages with an error (state error) it returned last, " +
+			"not all of them; the full count is in search_index. Google: latest URL Inspection result of each sitemap URL, state as in search_index. Bing has none.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"engine": map[string]any{"type": "string", "enum": []string{"google", "seznam"}, "description": "Only this engine; both when left out."},
+				"site":   map[string]any{"type": "string", "description": "Website, e.g. olin.now; all sites when left out."},
+				"state":  map[string]any{"type": "string", "description": "Only this state, e.g. error; all when left out."},
+				"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 1000, "description": "Default 200."},
 			},
 			"additionalProperties": false,
 		},
@@ -418,8 +452,8 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 		rows, err = s.q.CollectorStatus(ctx)
 	case "search_daily", "search_index":
 		engine, _ := args["engine"].(string)
-		if engine != "" && engine != "google" && engine != "bing" {
-			return toolError("engine must be google or bing"), nil
+		if engine != "" && engine != "google" && engine != "bing" && (engine != "seznam" || name != "search_index") {
+			return toolError("engine must be google or bing (search_index also seznam)"), nil
 		}
 		site, _ := args["site"].(string)
 		def := 90
@@ -446,6 +480,22 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 			return toolError("kind must be one of " + strings.Join(searchKinds, ", ")), nil
 		}
 		rows, err = s.q.SearchDaily(ctx, engine, site, kind, since)
+	case "search_urls":
+		engine, _ := args["engine"].(string)
+		if engine != "" && engine != "google" && engine != "seznam" {
+			return toolError("engine must be google or seznam"), nil
+		}
+		site, _ := args["site"].(string)
+		state, _ := args["state"].(string)
+		limit := 200
+		if v, ok := args["limit"]; ok {
+			f, isNum := v.(float64)
+			if !isNum || f < 1 || f > 1000 || f != float64(int(f)) {
+				return toolError("limit must be a whole number 1–1000"), nil
+			}
+			limit = int(f)
+		}
+		rows, err = s.q.SearchURLs(ctx, engine, site, state, limit)
 	default:
 		return nil, &rpcErr{-32602, "unknown tool: " + name}
 	}

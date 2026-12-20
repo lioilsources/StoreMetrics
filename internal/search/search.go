@@ -1,8 +1,6 @@
 // Package search reads search-engine metrics of our websites: Google Search Console (search analytics and
-// URL Inspection) and Bing Webmaster Tools. Rows go into search_daily, search_index and search_urls.
-//
-// Seznam Webmaster has an API too, but its documentation is only inside the logged-in tool and, per the public
-// help, it covers crawling and indexing (pages in the index, errors), not queries or clicks. Not collected yet.
+// URL Inspection), Bing Webmaster Tools and Seznam Webmaster (crawling and indexing only, no queries or clicks).
+// Rows go into search_daily, search_index and search_urls.
 package search
 
 import (

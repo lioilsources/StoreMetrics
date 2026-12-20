@@ -67,7 +67,7 @@ func TestInitializeAndList(t *testing.T) {
 		t.Fatalf("notification: %d", code)
 	}
 	_, out = post(t, h, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 4 {
+	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 5 {
 		t.Fatalf("tools: %d", n)
 	}
 }
@@ -149,5 +149,37 @@ func TestSearchTools(t *testing.T) {
 	_, out = post(t, h, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_index","arguments":{}}}`)
 	if out["result"].(map[string]any)["isError"] == true || q.kind != "index" || q.since.Format("2006-01-02") != "2026-10-29" {
 		t.Fatalf("%v %+v", out, q)
+	}
+}
+
+func (f *fakeQ) SearchURLs(_ context.Context, engine, site, state string, limit int) ([]map[string]any, error) {
+	return []map[string]any{{"engine": engine, "site": site, "state": state, "limit": limit}}, nil
+}
+
+func TestSeznamTools(t *testing.T) {
+	q := &fakeQ{}
+	s := &server{q: q}
+	call := func(name string, args map[string]any) map[string]any {
+		t.Helper()
+		r, rerr := s.callTool(context.Background(), name, args)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		return r.(map[string]any)
+	}
+	r := call("search_urls", map[string]any{"engine": "seznam", "state": "error"})
+	row := r["structuredContent"].(map[string]any)["rows"].([]map[string]any)[0]
+	if row["engine"] != "seznam" || row["state"] != "error" || row["limit"] != 200 {
+		t.Fatal(row)
+	}
+	if call("search_index", map[string]any{"engine": "seznam"})["isError"] != nil {
+		t.Fatal("search_index should accept seznam")
+	}
+	for name, args := range map[string]map[string]any{
+		"search_daily": {"engine": "seznam"}, "search_urls": {"limit": 5000.0},
+	} {
+		if call(name, args)["isError"] != true {
+			t.Fatal(name, "should refuse", args)
+		}
 	}
 }
