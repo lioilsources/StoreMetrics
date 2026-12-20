@@ -96,7 +96,8 @@ CREATE INDEX IF NOT EXISTS search_daily_site_date ON search_daily (site, engine,
 
 -- Index coverage snapshot per day: state = coverage state (Google URL Inspection, latest result per URL) or
 -- a Bing crawl counter (in_index, crawled, crawl_errors, blocked_by_robots). Seznam: content, redirect, index, error
--- from the daily snapshot; indexed, downloaded, redirected, error from Seznam's own history. Never sum states.
+-- from the daily snapshot; indexed (= index), downloaded (= doc_count), content, redirected, error from
+-- Seznam's own history, which skips days and lags about 3 days. Never sum states.
 CREATE TABLE IF NOT EXISTS search_index (
   date    date    NOT NULL,
   engine  text    NOT NULL,
