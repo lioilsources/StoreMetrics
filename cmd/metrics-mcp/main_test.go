@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -67,7 +68,7 @@ func TestInitializeAndList(t *testing.T) {
 		t.Fatalf("notification: %d", code)
 	}
 	_, out = post(t, h, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 5 {
+	if n := len(out["result"].(map[string]any)["tools"].([]any)); n != 7 {
 		t.Fatalf("tools: %d", n)
 	}
 }
@@ -180,6 +181,39 @@ func TestSeznamTools(t *testing.T) {
 	} {
 		if call(name, args)["isError"] != true {
 			t.Fatal(name, "should refuse", args)
+		}
+	}
+}
+
+func (f *fakeQ) PulseDaily(_ context.Context, since time.Time) ([]map[string]any, error) {
+	f.kind, f.since = "pulse", since
+	return []map[string]any{{"date": "2026-11-27", "app_id": "kirian", "opens": int64(4), "day_first": int64(2)}}, nil
+}
+
+func (f *fakeQ) PulseRetention(_ context.Context, since time.Time) ([]map[string]any, error) {
+	f.kind, f.since = "retention", since
+	return []map[string]any{{"install_week": "2026-11-23", "app_id": "kirian", "installs": int64(3)}}, nil
+}
+
+func TestPulseTools(t *testing.T) {
+	q := &fakeQ{}
+	s := newTestServer(q)
+	for name, kind := range map[string]string{"pulse_daily": "pulse", "pulse_retention": "retention"} {
+		r, rerr := s.callTool(context.Background(), name, map[string]any{"since": "2026-11-01"})
+		if rerr != nil || r.(map[string]any)["isError"] != nil || q.kind != kind || q.since.Format("2006-01-02") != "2026-11-01" {
+			t.Fatalf("%s: %v %v %+v", name, r, rerr, q)
+		}
+		r, _ = s.callTool(context.Background(), name, map[string]any{"since": "soon"})
+		if r.(map[string]any)["isError"] != true {
+			t.Fatal(name, "should refuse a bad since")
+		}
+	}
+}
+
+func TestPulseSQLSkipsTesters(t *testing.T) {
+	for _, want := range []string{`NOT props @> '{"tester": true}'`, "NOT tester"} {
+		if !strings.Contains(pulseDailySQL, want) {
+			t.Fatalf("pulse_daily must contain %s", want)
 		}
 	}
 }
