@@ -115,6 +115,8 @@ type querier interface {
 	SearchDaily(ctx context.Context, engine, site, kind string, since time.Time) ([]map[string]any, error)
 	SearchIndex(ctx context.Context, engine, site string, since time.Time) ([]map[string]any, error)
 	SearchURLs(ctx context.Context, engine, site, state string, limit int) ([]map[string]any, error)
+	PulseDaily(ctx context.Context, since time.Time) ([]map[string]any, error)
+	PulseRetention(ctx context.Context, since time.Time) ([]map[string]any, error)
 }
 
 type pgQuerier struct{ pool *pgxpool.Pool }
@@ -211,6 +213,47 @@ ORDER BY engine, site, url LIMIT $4`, engine, site, state, limit)
 		return nil, err
 	}
 	return collect(rows, urlCols)
+}
+
+var pulseCols = []string{"date", "app_id", "platform", "opens", "day_first", "week_first", "month_first"}
+
+// Opens come from the raw events plus the daily aggregates of the pruned ones (an event is in exactly one of them).
+const pulseDailySQL = `WITH o AS (
+  SELECT day, app, coalesce(props->>'platform', '') AS platform, count(*) AS opens
+  FROM telemetry.events WHERE name = 'app_open' AND NOT props @> '{"tester": true}' AND day >= $1::date GROUP BY 1, 2, 3
+  UNION ALL
+  SELECT day, app, platform, sum(count) FROM telemetry.events_daily
+  WHERE name = 'app_open' AND NOT tester AND day >= $1::date GROUP BY 1, 2, 3
+), x AS (
+  SELECT day, app, platform, opens, 0 AS day_first, 0 AS week_first, 0 AS month_first FROM o
+  UNION ALL
+  SELECT day, app, platform, 0, day_first, week_first, month_first FROM telemetry.actives_daily WHERE day >= $1::date
+)
+SELECT day::text, app, platform, sum(opens)::bigint, sum(day_first)::bigint, sum(week_first)::bigint, sum(month_first)::bigint
+FROM x GROUP BY day, app, platform ORDER BY day, app, platform`
+
+func (p pgQuerier) PulseDaily(ctx context.Context, since time.Time) ([]map[string]any, error) {
+	rows, err := p.pool.Query(ctx, pulseDailySQL, since)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, pulseCols)
+}
+
+var retentionCols = []string{"install_week", "app_id", "platform", "installs", "d1", "d7", "d30"}
+
+const pulseRetentionSQL = `SELECT install_week::text, app, platform,
+  coalesce(sum(n) FILTER (WHERE day_index = 0), 0)::bigint, coalesce(sum(n) FILTER (WHERE day_index = 1), 0)::bigint,
+  coalesce(sum(n) FILTER (WHERE day_index = 7), 0)::bigint, coalesce(sum(n) FILTER (WHERE day_index = 30), 0)::bigint
+FROM telemetry.cohorts_daily WHERE install_week >= $1::date
+GROUP BY install_week, app, platform ORDER BY install_week, app, platform`
+
+func (p pgQuerier) PulseRetention(ctx context.Context, since time.Time) ([]map[string]any, error) {
+	rows, err := p.pool.Query(ctx, pulseRetentionSQL, since)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, retentionCols)
 }
 
 // collect turns rows into maps keyed by cols; empty strings become null like in metrics_daily.
@@ -397,6 +440,36 @@ var tools = []toolDef{
 		},
 		Annotations: readOnly,
 	},
+	{
+		Name:  "pulse_daily",
+		Title: "App opens and active devices",
+		Description: "Anonymous in-app measurement per UTC day, app and platform, tester builds excluded. opens: app_open events. " +
+			"Active devices without an identifier: DAU = day_first of one day, WAU = week_first summed over a Monday-start week, " +
+			"MAU = month_first summed over a calendar month. Never sum day_first across days. Only versions with ol1n_telemetry 0.2.0 or " +
+			"newer send these flags, so opens with zero day_first means an older version, not zero devices.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"since": map[string]any{"type": "string", "description": "First date, YYYY-MM-DD, or a number of days back such as 30. Default 180 days."},
+			},
+			"additionalProperties": false,
+		},
+		Annotations: readOnly,
+	},
+	{
+		Name:  "pulse_retention",
+		Title: "Retention by install week",
+		Description: "Weekly install cohorts per app and platform, tester builds excluded: installs (devices on day 0) and how many of them opened the app " +
+			"exactly on day 1, 7 and 30 after installing. Young cohorts have d7 and d30 still incomplete. Needs ol1n_telemetry 0.3.0 in the app.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"since": map[string]any{"type": "string", "description": "First install week (its Monday), YYYY-MM-DD, or a number of days back such as 30. Default 180 days."},
+			},
+			"additionalProperties": false,
+		},
+		Annotations: readOnly,
+	},
 }
 
 func (s *server) dispatch(ctx context.Context, req rpcReq) (any, *rpcErr) {
@@ -496,6 +569,16 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 			limit = int(f)
 		}
 		rows, err = s.q.SearchURLs(ctx, engine, site, state, limit)
+	case "pulse_daily", "pulse_retention":
+		since, perr := parseSince(args["since"], s.clock())
+		if perr != nil {
+			return toolError(perr.Error()), nil
+		}
+		if name == "pulse_daily" {
+			rows, err = s.q.PulseDaily(ctx, since)
+		} else {
+			rows, err = s.q.PulseRetention(ctx, since)
+		}
 	default:
 		return nil, &rpcErr{-32602, "unknown tool: " + name}
 	}
