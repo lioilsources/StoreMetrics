@@ -1,6 +1,6 @@
 # store-metrics
 
-Denní collector metrik appek (App Store + Google Play) do Postgresu na domácím serveru. Jedna Go binárka, spouštěná user systemd timerem, plus CSV export pro dashboard.
+Denní collector metrik appek (App Store, Google Play, Steam) do Postgresu na domácím serveru. Jedna Go binárka, spouštěná user systemd timerem, plus CSV export pro dashboard.
 
 Vedle toho příjemce anonymního měření z appek (`telemetry-ingest`, sekce [Měření](#měření)): události jdou do téže databáze, takže jeden dotaz spojí stažení z obchodu s prvním spuštěním.
 
@@ -22,6 +22,7 @@ Vedle toho příjemce anonymního měření z appek (`telemetry-ingest`, sekce [
 | Google | `stats/store_performance/*_country.csv` | `store_performance` | návštěvy listingu (`page_views`), akvizice (`downloads`) |
 | Google | `stats/store_performance/*_traffic_source.csv` | `traffic` | totéž po zdroji a UTM kampani (QR) |
 | Google | `sales/salesreport_*.zip` | `sales` | nákupy (`units`, refundace −1) a cena bez DPH před poplatkem Googlu (`proceeds`); zip se neukládá, obsahuje město a PSČ kupujícího |
+| Steam | Partner Financials API (`GetChangedDatesForPartner`, `GetDetailedSales`) | `sales` | po dnech, zemích (`country`) a platformách (`device`): `units` = prodané kusy po vrácení, `downloads` = aktivace (i klíče), `proceeds` = čisté tržby v USD po vrácení a DPH, před podílem Valve; jen s `STEAM_FINANCIAL_KEY`, appky podle `steam_app_id` v `apps.yaml` |
 | Web | Cloudflare zóny webů (`httpRequests1dGroups`) | `zone` | po dnech: `impressions` = požadavky, `page_views` = zobrazení, `active_devices` = unikátní návštěvníci; počítá i boty |
 | Web | totéž po zemích | `zone_country` | `impressions` = požadavky |
 | Web | Cloudflare Web Analytics (`rumPageloadEventsAdaptiveGroups`) | `visits` | skutečné prohlížeče: `page_views` = načtení stránky, `impressions` = návštěvy, `source` = host + cesta, `campaign` = odkazující doména |
@@ -59,6 +60,8 @@ Stránky, země a zařízení se stahují každé zvlášť: když se u malého 
 - `SEZNAM_API_KEY` a `SEZNAM_SITE` (výchozí `olin.now`). Klíč ze Seznam Webmasteru patří k jednomu webu, proto se web v požadavku neposílá.
 
 Seznam přes API vrací jen procházení a indexaci, ne dotazy ani kliky, v `search_daily` proto není.
+
+Steam se načítá, jen když je v `.env` `STEAM_FINANCIAL_KEY`: Web API klíč skupiny se zapnutým Financial API (Steamworks → Users & Permissions → Manage Groups). Collector se ptá jen na dny, které se od minulého běhu změnily (highwatermark v tabulce `source_state`), a každý takový den přepíše celý. `-reload` nebo smazání řádku `steam_sales_hwm` načte celou historii. Wishlisty Steam přes API nedává.
 
 `downloads` se nesčítá přes různé `kind` (u Play znamená jednou instalace, jednou akvizici z listingu).
 

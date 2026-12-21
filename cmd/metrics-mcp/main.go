@@ -365,11 +365,11 @@ var tools = []toolDef{
 		Title: "Daily app and web metrics",
 		Description: "Rows of metrics_daily (one per date, store, kind, app, country, device, source, campaign): " +
 			"downloads, redownloads, updates, uninstalls, active_devices, impressions, page_views, units, proceeds. " +
-			"store: apple (App Store Sales), google (Google Play reports), web (Cloudflare analytics, app_id = domain).",
+			"store: apple (App Store Sales), google (Google Play reports), steam (Steamworks sales: units = net units, proceeds = net USD), web (Cloudflare analytics, app_id = domain).",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"store": map[string]any{"type": "string", "enum": []string{"apple", "google", "web"}, "description": "Only this store; all stores when left out."},
+				"store": map[string]any{"type": "string", "enum": []string{"apple", "google", "steam", "web"}, "description": "Only this store; all stores when left out."},
 				"since": map[string]any{"type": "string", "description": "First date, YYYY-MM-DD, or a number of days back such as 30. Default 180 days."},
 			},
 			"additionalProperties": false,
@@ -513,8 +513,8 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 	switch name {
 	case "metrics_daily":
 		store, _ := args["store"].(string)
-		if store != "" && store != "apple" && store != "google" && store != "web" {
-			return toolError("store must be apple, google or web"), nil
+		if store != "" && store != "apple" && store != "google" && store != "steam" && store != "web" {
+			return toolError("store must be apple, google, steam or web"), nil
 		}
 		since, perr := parseSince(args["since"], s.clock())
 		if perr != nil {

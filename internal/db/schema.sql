@@ -1,7 +1,7 @@
 -- store-metrics schema (ANALYTICS_PLAN.md §4). Idempotent: runs at every collector start.
 CREATE TABLE IF NOT EXISTS metrics_daily (
   date            date        NOT NULL,
-  store           text        NOT NULL,             -- apple | google
+  store           text        NOT NULL,             -- apple | google | web | steam
   kind            text        NOT NULL,             -- report family: sales | installs | store_performance | traffic | earnings
   app_id          text        NOT NULL,             -- internal id from apps.yaml
   country         text        NOT NULL DEFAULT '',  -- ISO 3166 alpha-2
@@ -119,4 +119,11 @@ CREATE TABLE IF NOT EXISTS search_urls (
   inspected_at    timestamptz,
   in_sitemap      boolean     NOT NULL DEFAULT true,
   PRIMARY KEY (engine, site, url)
+);
+
+-- Cursor of incremental sources (Steam financial API highwatermark). Deleting a row reloads that source in full.
+CREATE TABLE IF NOT EXISTS source_state (
+  source  text        PRIMARY KEY,
+  value   text        NOT NULL,
+  at      timestamptz NOT NULL DEFAULT now()
 );
