@@ -22,7 +22,7 @@ var telemetrySchema string
 // Row is one line of metrics_daily. Empty strings (not NULL) in key columns keep the primary key simple.
 type Row struct {
 	Date          time.Time
-	Store         string // apple | google
+	Store         string // apple | google | web | steam
 	AppID         string
 	Country       string
 	Device        string
@@ -97,4 +97,21 @@ func (d *DB) HaveDay(ctx context.Context, store, kind string, day time.Time) (bo
 
 func (d *DB) LogRun(ctx context.Context, store, kind string, day *time.Time, ok bool, msg string, rows int) {
 	_, _ = d.Pool.Exec(ctx, `INSERT INTO collector_runs (store,kind,day,ok,message,rows) VALUES ($1,$2,$3,$4,$5,$6)`, store, kind, day, ok, msg, rows)
+}
+
+// State returns the stored cursor of an incremental source, or def when there is none.
+func (d *DB) State(ctx context.Context, source, def string) (string, error) {
+	var v string
+	err := d.Pool.QueryRow(ctx, `SELECT value FROM source_state WHERE source=$1`, source).Scan(&v)
+	if err == pgx.ErrNoRows {
+		return def, nil
+	}
+	return v, err
+}
+
+// SetState stores the cursor of an incremental source.
+func (d *DB) SetState(ctx context.Context, source, value string) error {
+	_, err := d.Pool.Exec(ctx, `INSERT INTO source_state (source,value) VALUES ($1,$2)
+ON CONFLICT (source) DO UPDATE SET value=EXCLUDED.value, at=now()`, source, value)
+	return err
 }

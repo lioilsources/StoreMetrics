@@ -1,5 +1,6 @@
 # Apps the collector loads. apple_skus = SKU / Parent Identifier as it appears in Apple Sales reports
 # (some apps use a custom SKU, others the bundle id). play_package = Play package name.
+# steam_app_id = Steam app id (sales load only when STEAM_FINANCIAL_KEY is set).
 # An app that is not in a store yet may list its identifiers anyway: unknown ones just load nothing. The id also
 # serves telemetry keys (`store-metrics telemetry key new <id>`).
 #
@@ -38,6 +39,7 @@ apps:
     name: Kirian
     apple_skus: [com.ol1n.kiran]
     play_package: com.ab.kiran
+    steam_app_id: 5258090
     apple_id: 6774868017
     game: true
     tier: A

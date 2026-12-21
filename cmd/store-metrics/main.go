@@ -1,4 +1,4 @@
-// store-metrics: daily collector of App Store + Google Play metrics into Postgres (ANALYTICS_PLAN.md).
+// store-metrics: daily collector of App Store, Google Play and Steam metrics into Postgres (ANALYTICS_PLAN.md).
 //
 // Runs once and exits (systemd user timer on JODA). Configuration via env (see deploy/env.example)
 // and apps.yaml. Exit code 1 when any source failed; partial data is still committed.
@@ -24,6 +24,7 @@ import (
 	"github.com/lioilsources/store-metrics/internal/db"
 	"github.com/lioilsources/store-metrics/internal/export"
 	"github.com/lioilsources/store-metrics/internal/google"
+	"github.com/lioilsources/store-metrics/internal/steam"
 )
 
 type App struct {
@@ -31,6 +32,7 @@ type App struct {
 	Name        string   `yaml:"name"`
 	AppleSKUs   []string `yaml:"apple_skus"`
 	PlayPackage string   `yaml:"play_package"`
+	SteamAppID  int64    `yaml:"steam_app_id"` // Steam app id; sales load only with STEAM_FINANCIAL_KEY
 
 	// LiveOps (LIVEOPS plan §9, D12). The collector does not use them yet, except kids (no telemetry key).
 	AppleID    int64  `yaml:"apple_id"`    // App Store id, once the app is live
@@ -57,7 +59,7 @@ func main() {
 	}
 	cfgPath := flag.String("config", env("APPS_CONFIG", "apps.yaml"), "apps.yaml")
 	days := flag.Int("apple-days", 45, "how many past days of Apple Sales to make sure are loaded")
-	only := flag.String("only", "", "apple | google | web | ratings | search (default all)")
+	only := flag.String("only", "", "apple | google | steam | web | ratings | search (default all)")
 	reload := flag.Bool("reload", false, "reload days and months already loaded (after adding apps to apps.yaml); Apple reuses raw TSVs")
 	flag.Parse()
 	log.SetFlags(0)
@@ -71,6 +73,7 @@ func main() {
 		log.Fatal(err)
 	}
 	skuToApp, pkgToApp := map[string]string{}, map[string]string{}
+	steamToApp := map[int64]string{}
 	var allApps []string
 	for _, a := range cfg.Apps {
 		allApps = append(allApps, a.ID)
@@ -79,6 +82,9 @@ func main() {
 		}
 		if a.PlayPackage != "" {
 			pkgToApp[strings.ToLower(a.PlayPackage)] = a.ID
+		}
+		if a.SteamAppID != 0 {
+			steamToApp[a.SteamAppID] = a.ID
 		}
 	}
 
@@ -99,6 +105,11 @@ func main() {
 	if *only == "" || *only == "google" {
 		if err := runGoogle(ctx, d, raw, *reload, pkgToApp); err != nil {
 			failed = append(failed, "google: "+err.Error())
+		}
+	}
+	if (*only == "" || *only == "steam") && os.Getenv("STEAM_FINANCIAL_KEY") != "" {
+		if err := runSteam(ctx, d, *reload, steamToApp); err != nil {
+			failed = append(failed, "steam: "+err.Error())
 		}
 	}
 	if *only == "" || *only == "ratings" {
@@ -335,6 +346,66 @@ func runWeb(ctx context.Context, d *db.DB) error {
 		}
 		log.Printf("web %s: visits %d rows", s.App, n)
 	}
+	return errors.Join(errs...)
+}
+
+// steamState is the source_state key of the Steam financial API highwatermark.
+const steamState = "steam_sales_hwm"
+
+// runSteam loads the Steam sales of every date that changed since the stored highwatermark (all dates on the
+// first run or with -reload), replacing each date whole. The new highwatermark is stored only when every
+// date loaded, so a failed date is fetched again next run.
+func runSteam(ctx context.Context, d *db.DB, reload bool, steamToApp map[int64]string) error {
+	c, err := steam.New(os.Getenv("STEAM_FINANCIAL_KEY"))
+	if err != nil {
+		return err
+	}
+	var apps []string
+	for _, a := range steamToApp {
+		apps = append(apps, a)
+	}
+	if len(apps) == 0 {
+		return errors.New("no app with steam_app_id in apps.yaml")
+	}
+	slices.Sort(apps)
+	hwm := "0"
+	if !reload {
+		if hwm, err = d.State(ctx, steamState, "0"); err != nil {
+			return err
+		}
+	}
+	days, next, err := c.ChangedDates(hwm)
+	if err != nil {
+		d.LogRun(ctx, "steam", steam.Kind, nil, false, errMsg(err), 0)
+		return err
+	}
+	var errs []error
+	n := 0
+	for _, day := range days {
+		lines, err := c.DetailedSales(day)
+		var rows []db.Row
+		skipped := 0
+		if err == nil {
+			rows, skipped = steam.Rows(day, lines, func(id int64) string { return steamToApp[id] })
+			err = d.ReplaceSlice(ctx, "steam", steam.Kind, day, day, apps, rows)
+		}
+		msg := errMsg(err)
+		if skipped > 0 {
+			msg += fmt.Sprintf(" (%d lines of apps not in apps.yaml)", skipped)
+		}
+		d.LogRun(ctx, "steam", steam.Kind, &day, err == nil, strings.TrimPrefix(msg, ": "), len(rows))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", day.Format("2006-01-02"), err))
+			continue
+		}
+		n += len(rows)
+	}
+	if len(errs) == 0 && next != "" {
+		if err := d.SetState(ctx, steamState, next); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	log.Printf("steam: %d changed dates, %d rows", len(days), n)
 	return errors.Join(errs...)
 }
 
