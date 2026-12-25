@@ -23,6 +23,7 @@ Vedle toho příjemce anonymního měření z appek (`telemetry-ingest`, sekce [
 | Google | `stats/store_performance/*_traffic_source.csv` | `traffic` | totéž po zdroji a UTM kampani (QR) |
 | Google | `sales/salesreport_*.zip` | `sales` | nákupy (`units`, refundace −1) a cena bez DPH před poplatkem Googlu (`proceeds`); zip se neukládá, obsahuje město a PSČ kupujícího |
 | Steam | Partner Financials API (`GetChangedDatesForPartner`, `GetDetailedSales`) | `sales` | po dnech, zemích (`country`) a platformách (`device`): `units` = prodané kusy po vrácení, `downloads` = aktivace (i klíče), `proceeds` = čisté tržby v USD po vrácení a DPH, před podílem Valve; jen s `STEAM_FINANCIAL_KEY`, appky podle `steam_app_id` v `apps.yaml` |
+| RevenueCat | REST API v2, graf `revenue` (`revenue_type` proceeds, po dnech) | `purchases` | nákupy v appkách po dnech a appkách: `device` = obchod (`app_store`, `play_store`), `source` = `pass` (Ol1n Pass, produkty `com.ol1n.pass.*` a `pass_*`) nebo `other`, `units` = transakce po refundaci, `proceeds` = USD po provizi obchodu a daních; jen s `RC_STATS_KEY`. Tytéž nákupy jsou i v `apple` a `google` `sales`, nesčítat |
 | Web | Cloudflare zóny webů (`httpRequests1dGroups`) | `zone` | po dnech: `impressions` = požadavky, `page_views` = zobrazení, `active_devices` = unikátní návštěvníci; počítá i boty |
 | Web | totéž po zemích | `zone_country` | `impressions` = požadavky |
 | Web | Cloudflare Web Analytics (`rumPageloadEventsAdaptiveGroups`) | `visits` | skutečné prohlížeče: `page_views` = načtení stránky, `impressions` = návštěvy, `source` = host + cesta, `campaign` = odkazující doména |
@@ -62,6 +63,8 @@ Stránky, země a zařízení se stahují každé zvlášť: když se u malého 
 Seznam přes API vrací jen procházení a indexaci, ne dotazy ani kliky, v `search_daily` proto není.
 
 Steam se načítá, jen když je v `.env` `STEAM_FINANCIAL_KEY`: Web API klíč skupiny se zapnutým Financial API (Steamworks → Users & Permissions → Manage Groups). Collector se ptá jen na dny, které se od minulého běhu změnily (highwatermark v tabulce `source_state`), a každý takový den přepíše celý. `-reload` nebo smazání řádku `steam_sales_hwm` načte celou historii. Wishlisty Steam přes API nedává.
+
+RevenueCat se načítá, jen když je v `.env` `RC_STATS_KEY`: vlastní secret API key v2 jen pro čtení (Charts metrics a Project configuration), ne klíč pass-api. Každý běh přepíše posledních 35 dní (refundace mění starší dny). Nejdřív jeden dotaz za celý projekt; když v okně nejsou žádné tržby, víc se neptá. Jinak čte každou appku dvakrát (vše a jen Pass), s pauzou kvůli limitu 25 dotazů za minutu. Appku RevenueCat páruje podle bundle id (`apple_skus`) a balíčku (`play_package`) v `apps.yaml`; nespárované vypíše do `collector_runs`.
 
 `downloads` se nesčítá přes různé `kind` (u Play znamená jednou instalace, jednou akvizici z listingu).
 

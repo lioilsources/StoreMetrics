@@ -1,4 +1,4 @@
-// store-metrics: daily collector of App Store, Google Play and Steam metrics into Postgres (ANALYTICS_PLAN.md).
+// store-metrics: daily collector of App Store, Google Play, Steam and RevenueCat metrics into Postgres (ANALYTICS_PLAN.md).
 //
 // Runs once and exits (systemd user timer on JODA). Configuration via env (see deploy/env.example)
 // and apps.yaml. Exit code 1 when any source failed; partial data is still committed.
@@ -24,6 +24,7 @@ import (
 	"github.com/lioilsources/store-metrics/internal/db"
 	"github.com/lioilsources/store-metrics/internal/export"
 	"github.com/lioilsources/store-metrics/internal/google"
+	"github.com/lioilsources/store-metrics/internal/revenuecat"
 	"github.com/lioilsources/store-metrics/internal/steam"
 )
 
@@ -59,7 +60,7 @@ func main() {
 	}
 	cfgPath := flag.String("config", env("APPS_CONFIG", "apps.yaml"), "apps.yaml")
 	days := flag.Int("apple-days", 45, "how many past days of Apple Sales to make sure are loaded")
-	only := flag.String("only", "", "apple | google | steam | web | ratings | search (default all)")
+	only := flag.String("only", "", "apple | google | steam | revenuecat | web | ratings | search (default all)")
 	reload := flag.Bool("reload", false, "reload days and months already loaded (after adding apps to apps.yaml); Apple reuses raw TSVs")
 	flag.Parse()
 	log.SetFlags(0)
@@ -110,6 +111,11 @@ func main() {
 	if (*only == "" || *only == "steam") && os.Getenv("STEAM_FINANCIAL_KEY") != "" {
 		if err := runSteam(ctx, d, *reload, steamToApp); err != nil {
 			failed = append(failed, "steam: "+err.Error())
+		}
+	}
+	if (*only == "" || *only == "revenuecat") && os.Getenv("RC_STATS_KEY") != "" {
+		if err := runRevenueCat(ctx, d, skuToApp, pkgToApp, allApps); err != nil {
+			failed = append(failed, "revenuecat: "+err.Error())
 		}
 	}
 	if *only == "" || *only == "ratings" {
@@ -407,6 +413,91 @@ func runSteam(ctx context.Context, d *db.DB, reload bool, steamToApp map[int64]s
 	}
 	log.Printf("steam: %d changed dates, %d rows", len(days), n)
 	return errors.Join(errs...)
+}
+
+// rcWindow is how many past days RevenueCat is read again each run: refunds change earlier days.
+const rcWindow = 35
+
+// runRevenueCat replaces the last rcWindow days of RevenueCat purchases. One project-wide chart decides
+// whether any app needs reading; then each RevenueCat app is read twice (all products, Pass products).
+func runRevenueCat(ctx context.Context, d *db.DB, skuToApp, pkgToApp map[string]string, allApps []string) error {
+	c, err := revenuecat.New(os.Getenv("RC_STATS_KEY"))
+	if err != nil {
+		return err
+	}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	from := today.AddDate(0, 0, -rcWindow)
+	rows, skipped, err := revenueCatRows(c, from, today, skuToApp, pkgToApp)
+	if err == nil {
+		err = d.ReplaceSlice(ctx, "revenuecat", revenuecat.Kind, from, today, allApps, rows)
+	}
+	msg := errMsg(err)
+	if len(skipped) > 0 {
+		msg += fmt.Sprintf(" (RevenueCat apps not in apps.yaml: %s)", strings.Join(skipped, ", "))
+	}
+	d.LogRun(ctx, "revenuecat", revenuecat.Kind, &today, err == nil, strings.TrimPrefix(msg, ": "), len(rows))
+	if err != nil {
+		return err
+	}
+	log.Printf("revenuecat: %d rows from %s", len(rows), from.Format("2006-01-02"))
+	return nil
+}
+
+func revenueCatRows(c *revenuecat.Client, from, to time.Time, skuToApp, pkgToApp map[string]string) ([]db.Row, []string, error) {
+	project, err := c.Project()
+	if err != nil {
+		return nil, nil, err
+	}
+	total, err := c.Revenue(project, from, to, nil)
+	if err != nil || !revenuecat.Any(total) {
+		return nil, nil, err
+	}
+	apps, err := c.Apps(project)
+	if err != nil {
+		return nil, nil, err
+	}
+	products, err := c.Products(project)
+	if err != nil {
+		return nil, nil, err
+	}
+	pass := map[string][]string{}
+	for _, p := range products {
+		if p.IsPass() {
+			pass[p.AppID] = append(pass[p.AppID], p.ID)
+		}
+	}
+	var rows []db.Row
+	var skipped []string
+	for _, a := range apps {
+		var id string
+		switch a.Type {
+		case "app_store", "mac_app_store":
+			id = skuToApp[a.StoreID()]
+		case "play_store":
+			id = pkgToApp[a.StoreID()]
+		default:
+			continue // test store, web billing: not a store sale
+		}
+		all, err := c.Revenue(project, from, to, map[string][]string{"app_id": {a.ID}})
+		if err != nil {
+			return nil, nil, err
+		}
+		if !revenuecat.Any(all) {
+			continue
+		}
+		if id == "" {
+			skipped = append(skipped, a.ID+" "+a.StoreID())
+			continue
+		}
+		var ps []revenuecat.Day
+		if ids := pass[a.ID]; len(ids) > 0 {
+			if ps, err = c.Revenue(project, from, to, map[string][]string{"product_id": ids}); err != nil {
+				return nil, nil, err
+			}
+		}
+		rows = append(rows, revenuecat.Rows(id, a.Type, all, ps)...)
+	}
+	return rows, skipped, nil
 }
 
 func errMsg(err error) string {
