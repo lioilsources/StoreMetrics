@@ -219,6 +219,8 @@ ssh <server> 'cd ~/deploy/store-metrics && set -a && . ./.env && set +a && ./bin
    printf '%s' 'https://<adresa>' | gh secret set TELEMETRY_HOST -R lioilsources/<repo appky>
    ```
 
+   Pro víc appek najednou: `TELEMETRY_HOST=https://<adresa> deploy/telemetry-provision <id>=<repo> …` (klíč jde ze serveru rovnou do `gh`, nevypisuje se).
+
 7. **Zkouška:** dávka s klíčem testovací appky dá 204 a je v `telemetry.events`; špatný klíč 401, špatný tvar 400; `SELECT count(*) FROM telemetry.events WHERE props::text ~ '\d+\.\d+\.\d+\.\d+'` je 0.
 
 Rozpočet paměti (limity v compose): ingest 40 MB (`GOMEMLIMIT` 28 MiB), caddy 48 MB, cloudflared 48 MB, celkem 136 MB. Naměřeno po spuštění na serveru (15. 11. 2026): ingest 12 MB, caddy 31 MB, cloudflared 24 MB.

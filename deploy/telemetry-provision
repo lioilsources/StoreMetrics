@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Issue a telemetry key for each app and store it, with the ingest URL, as GitHub
+# secrets of the app's repo. The key goes straight from the server into `gh`; it is
+# never printed.
+#
+# usage: TELEMETRY_HOST=https://<ingest host> deploy/telemetry-provision <app id>=<repo> ...
+#   e.g. deploy/telemetry-provision naproti=Naproti metropole=GTT
+# The app id must already be in apps.yaml on the server (make deploy).
+set -euo pipefail
+: "${TELEMETRY_HOST:?set TELEMETRY_HOST to the ingest URL, the same one the other apps use}"
+SERVER=${SERVER:-joda}
+[ $# -gt 0 ] || { sed -n '2,8p' "$0"; exit 2; }
+for pair in "$@"; do
+  app=${pair%%=*} repo=${pair#*=}
+  [[ $app =~ ^[a-z][a-z0-9-]{1,31}$ && -n $repo && $repo != "$pair" ]] || { echo "bad argument: $pair" >&2; exit 2; }
+  ssh "$SERVER" "cd ~/deploy/store-metrics && set -a && . ./.env && set +a && ./bin/store-metrics telemetry key new $app" \
+    | gh secret set TELEMETRY_KEY -R "lioilsources/$repo"
+  printf '%s' "$TELEMETRY_HOST" | gh secret set TELEMETRY_HOST -R "lioilsources/$repo"
+  echo "$app -> lioilsources/$repo: TELEMETRY_KEY, TELEMETRY_HOST set"
+done
