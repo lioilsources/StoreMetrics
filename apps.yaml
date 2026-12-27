@@ -171,13 +171,18 @@ apps:
     apple_id: 6841283545
     game: true
     kids: true
+  - id: metropole
+    name: Metropole
+    apple_skus: [metropole, com.ol1n.metropole]
+    play_package: com.ol1n.metropole
+    apple_id: 6838905031
+    game: true
   - id: naproti
     name: Naproti
     apple_skus: [ol1nnaproti, com.ol1n.naproti]
     play_package: com.ol1n.naproti
     apple_id: 6841283987
     game: true
-    kids: true
   - id: pravdomer
     name: Pravdoměr
     apple_skus: [ol1npravdomer, com.ol1n.pravdomer]
