@@ -102,7 +102,7 @@ apps:
     tier: C
     core_action: run_completed
   - id: immunorun
-    name: ImmunoRun
+    name: Imunio
     apple_skus: [ol1nbiodefenserogue, com.ol1n.bioDefenseRogue]
     play_package: com.ol1n.bioDefenseRogue
     apple_id: 6825362919
