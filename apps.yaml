@@ -24,7 +24,6 @@ apps:
     apple_skus: [ol1nswypekids, com.ol1n.SwypeKids]
     play_package: com.ab.SwypeKids
     apple_id: 6785485866
-    kids: true
     tier: A
     core_action: word_completed
   - id: puff
