@@ -189,7 +189,6 @@ apps:
     play_package: com.ol1n.princesschess
     apple_id: 6835740612
     game: true
-    kids: true
   - id: rymomat
     name: RymoMat
     apple_skus: [rymomat, com.ol1n.rymomat]
