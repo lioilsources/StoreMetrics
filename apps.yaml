@@ -208,3 +208,10 @@ apps:
     apple_skus: [ol1nterrareality, com.ol1n.terrareality]
     play_package: com.ol1n.terrareality
     apple_id: 6841292609
+  - id: rajon
+    name: "Rajón"
+    apple_skus: [rajon, com.ol1n.rajon]
+    play_package: com.ol1n.rajon
+    game: true
+    tier: C
+    core_action: job_done
